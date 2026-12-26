@@ -9,7 +9,7 @@ export default {
   id: "push",
   heading: () => ["Send it to ", term("icu")],
   text: () => (S.opened.connected ? "Puts every Session on your calendar there. Rides also reach your trainer app."
-    : "Not connected, and you don't need it."),
+    : "Not connected, and you don't need it: printing or the calendar file works just as well."),
   action: () => (S.opened.connected ? "Send to intervals.icu" : null),
   async act(view) {
     let got = await ask("/api/push", { week: view.week });
