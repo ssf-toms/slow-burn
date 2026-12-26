@@ -443,6 +443,20 @@ class AfterIllness(Drafting):
         self.assertEqual((mon["session"], mon["workouts"]), ("Recovery", ["rec-walk"]))
         self.assertIn("dropped", mon["reason"])
 
+    def test_a_class_on_its_day_is_dropped_for_a_walk_but_a_loose_activity_moves(self):
+        pilates = [{"id": "pilates", "name": "Pilates", "minutes": "45", "counts_as": "training"}]
+        for fixed, there in (({"Mon": "other:pilates @home"}, "Recovery"), ({}, "Endurance")):
+            with self.subTest(fixed=fixed):
+                plan = self.back(with_cells(rider(other=pilates, availability={"days_per_week": "6", "fixed": fixed}),
+                                            Mon="Other: other:pilates"))
+                self.assertEqual(self.day(plan, "Mon")["session"], there)
+                held = [d["day"] for d in plan["days"] if d["workouts"] == ["other:pilates"]]
+                self.assertEqual(held, [] if fixed else ["Wed"])
+                if fixed:
+                    self.assertEqual(self.day(plan, "Mon")["workouts"], ["rec-walk"])
+                    self.assertIn("always on that day", self.day(plan, "Mon")["reason"])
+                    self.assertEqual(self.day(plan, "Wed")["session"], "Endurance")
+
     def test_a_week_with_every_day_unavailable_is_just_rest(self):
         self.assertTrue(all(d["workouts"] == [] for d in self.back(rider(), icu.DAYS)["days"]))
 

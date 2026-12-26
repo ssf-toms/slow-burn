@@ -522,6 +522,13 @@ def activity_name(option):
     return " and ".join(a.removeprefix(icu.OTHER) for a in option)
 
 
+def classes(cells, profile):
+    """The days whose cell is a class: an `other` activity on its day in `availability.fixed`. It
+    never moves."""
+    fixed = (profile.get("availability") or {}).get("fixed") or {}
+    return {d for d, c in cells.items() if c and c["kind"] == "Other" and fixed.get(d, "").startswith(icu.OTHER)}
+
+
 def fit(cells, unavailable, profile):
     """The Adjustment rules for unavailable days (docs/planning-rules.md): each becomes rest and
     counts as one of the week's Recovery Days, so its Session can move onto a template Recovery
@@ -534,8 +541,8 @@ def fit(cells, unavailable, profile):
     fixed = (profile.get("availability") or {}).get("fixed") or {}
     long = set(long_days(profile).values())
     index = icu.DAYS.index
-    classes = {d for d in unavailable if d in fixed and cells[d]["kind"] == "Other"}
-    for day in classes:
+    dropped = classes(cells, profile) & unavailable
+    for day in dropped:
         notes[day].append("Its Other Session is dropped: it's always on that day.")
     displaced = {}  # {Endurance day: the unavailable day whose Quality Session took it}
 
@@ -552,7 +559,7 @@ def fit(cells, unavailable, profile):
     # The harder to place first, and Endurance last: it's what gives way.
     for kind in ("Quality", "Strength", "Other", "Endurance"):
         movers = [d for d in icu.DAYS if cells[d]["kind"] == kind and (d in unavailable or d in displaced)
-                  and d not in classes]
+                  and d not in dropped]
 
         def cost(targets):
             """Fewest dropped, then onto Recovery Days, then away from fixed and long days, then
@@ -591,7 +598,7 @@ def fit(cells, unavailable, profile):
 def ease_in(cells, notes, profile):
     """The Illness rule at a Check-in (docs/planning-rules.md): the week's first training day is
     Endurance or a walk. It changes places with an Endurance day that keeps Quality Sessions
-    apart; without one, it's a walk. Takes what `fit` returned."""
+    apart; without one, or when it's a class, it's a walk. Takes what `fit` returned."""
     out, notes = dict(cells), dict(notes)
     first = next((d for d, c in out.items() if c and c["kind"] != "Recovery"), None)
     if first is None or out[first]["kind"] == "Endurance":
@@ -604,16 +611,17 @@ def ease_in(cells, notes, profile):
         quality = [icu.DAYS.index(day if d == first else d) for d, c in out.items() if c and c["kind"] == "Quality"]
         return session["kind"] != "Quality" or not any(
             abs(a - b) == 1 for a, b in itertools.combinations(quality, 2))
+    fixed_class = first in classes(out, profile)
     easy = [d for d, c in out.items() if c and c["kind"] == "Endurance" and apart(d)]
-    if easy:
+    if easy and not fixed_class:
         day = min(easy, key=lambda d: (d in fixed, d in long, icu.DAYS.index(d)))
         out[first], out[day] = out[day], session
         notes[day] = notes.get(day, []) + [f"Changed places with {first}, because you're just back from being ill."]
         notes[first] = notes.get(first, []) + [why, f"Its {session['kind']} Session is on {day}."]
     else:
         out[first] = dict(kind="Recovery", options=[["walk"]], alt=None, addon=False, place=None)
-        notes[first] = notes.get(first, []) + [why, f"Its {session['kind']} Session is dropped: "
-                                               "no Endurance day can change places with it."]
+        notes[first] = notes.get(first, []) + [why, f"Its {session['kind']} Session is dropped: " + (
+            "it's always on that day." if fixed_class else "no Endurance day can change places with it.")]
     return out, notes
 
 
