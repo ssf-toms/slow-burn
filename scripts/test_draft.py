@@ -261,6 +261,12 @@ class Composed(Drafting):
         plans = self.weeks(rider(), "normal", "normal", "normal")
         self.assertEqual([self.sport(p, "Sun") for p in plans], ["mobility", "walk", "mobility"])
 
+    def test_an_occasional_walk_is_drafted_on_one_day_at_most(self):
+        # Generation rule 3: each Occasional activity is on at most 1 day a week.
+        profile = with_cells(rider(), Fri="Recovery: mobility or walk")
+        _, plan = self.weeks(profile, "normal", "normal")  # after a week without a walk
+        self.assertEqual([self.sport(plan, d) for d in ("Fri", "Sun")], ["walk", "mobility"])
+
 
 class UnavailableDays(Drafting):
     def test_quality_moves_to_an_endurance_day_that_keeps_the_spacing(self):

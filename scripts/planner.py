@@ -647,7 +647,8 @@ class Week:
 
     def choose(self, d):
         """One option of an ` or `: one the Bank can fill, one that brings a Primary sport to its
-        2 days a week (generation rule 3), then one last week didn't have."""
+        2 days a week, one that keeps an Occasional activity to 1 (generation rule 3), then one
+        last week didn't have."""
         options, place = d["cell"]["options"], d["place"]
         tiers = self.profile.get("tiers") or {}
         planned = Counter(a for o in self.days if o is not d
@@ -657,7 +658,8 @@ class Week:
 
         def key(option):
             short = d["session"] == "Endurance" and tiers.get(option[0]) == "primary" and planned[option[0]] < 2
-            return (not all(self.fillable(a, d["session"], place) for a in option), not short,
+            over = any(tiers.get(a) == "occasional" and planned[a] for a in option)
+            return (not all(self.fillable(a, d["session"], place) for a in option), not short, over,
                     any(a in last_week for a in option),
                     max(self.used.get(a, dt.date.min) for a in option), options.index(option))
         chosen = min(options, key=key)
