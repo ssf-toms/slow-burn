@@ -1,6 +1,7 @@
 // What the page knows. `S.opened` is what the server said at the start. The rest is what the
 // person has said or changed: it's kept for this tab, so a reload doesn't lose it.
 import { ask } from "./api.js";
+import { openNow } from "./adjust.js";
 
 const KEPT = ["done", "feel", "ftp", "pace", "skip", "level", "away", "ill", "ladders", "days", "drafted", "drawn", "gaps", "notes"];
 const STORE = "slow-burn-checkin";
@@ -12,6 +13,7 @@ const fresh = () => ({
   days: null, drafted: null, drawn: "", gaps: [], notes: "", view: null,  // screen 3: the rows now, and as drafted
   open: null, box: null, undo: null,
   saved: null, said: {},                                    // screen 4: the saved week, and what each output said
+  now: null,                                                // the current week, and changes to it (adjust.js)
   error: null,
 });
 export const S = fresh();
@@ -58,6 +60,7 @@ export async function open() {
   Object.assign(S, fresh());
   S.opened = await ask("/api/start");
   if (S.opened.problem) return;
+  S.now = await openNow();
   if (S.opened.target.saved) {
     forget();
     S.saved = await ask("/api/saved", { week: S.opened.target.week });

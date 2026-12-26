@@ -92,7 +92,7 @@ const errors = (field) => F.view.errors.filter((e) => e.field === field)
 function field(name, label, text, props) {
   if (!F.view.shown[name]) return null;
   const said = errors(name);
-  return h("div", { class: "ask" }, h("label", { class: "block", for: `f-${name}` }, label), h("p", { id: `h-${name}` }, text),
+  return h("div", { class: "question" }, h("label", { class: "block", for: `f-${name}` }, label), h("p", { id: `h-${name}` }, text),
     h("input", { type: "text", id: `f-${name}`, value: F.form[name], "aria-describedby": `h-${name}`, autocomplete: "off", ...props,
       on: { input: (e) => typed((f) => { f[name] = e.target.value; }), change: () => change(() => {}) } }), said);
 }
@@ -121,7 +121,7 @@ function form() {
 
 function activities(f) {
   return question("What do you want to do?", "What matters most gets the most days. More than one thing can matter most.",
-    F.got.activities.map((a) => h("fieldset", { class: "ask" }, h("legend", null, h("b", null, a.name)),
+    F.got.activities.map((a) => h("fieldset", { class: "question" }, h("legend", null, h("b", null, a.name)),
       h("div", { class: "picks" }, TIERS.map(([t, name]) => pick(`tier-${a.id}`, t || "none", (f.tiers[a.id] || "") === t, name,
         () => change((x) => { if (t) x.tiers[a.id] = t; else delete x.tiers[a.id]; })))))),
     errors("tiers"));
@@ -208,7 +208,7 @@ function you(f, v) {
       [["on", "Yes"], ["off", "No"]].map(([k, name]) => pick("alternatives", k, f.alternatives === k, name, () => change((x) => { x.alternatives = k; })))) : null);
 }
 
-const question1 = (heading, text, picks) => h("fieldset", { class: "ask" }, h("legend", null, h("b", null, heading)), h("p", null, text), h("div", { class: "picks" }, picks));
+const question1 = (heading, text, picks) => h("fieldset", { class: "question" }, h("legend", null, h("b", null, heading)), h("p", null, text), h("div", { class: "picks" }, picks));
 
 function weeks(f, v) {
   return h("div", null, h("h2", null, "Your usual weeks"),

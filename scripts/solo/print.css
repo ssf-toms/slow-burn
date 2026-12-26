@@ -1,0 +1,28 @@
+/* The saved week on paper (outputs/print.js), in black and white. Any other screen prints as it is. */
+#print { display: none; }
+@page { margin: 14mm; }
+@media print {
+  .on-paper .screen, .on-paper dialog { display: none; }
+  .on-paper body { background: none; color: #000; font-size: 11pt; line-height: 1.4; }
+  .on-paper #print { display: block; }
+  #print h1 { font-size: 22pt; }
+  #print h2 { font-size: 14pt; margin: 0; }
+  #print h3 { font-size: 11.5pt; margin: 3mm 0 0; }
+  #print h2, #print h3 { break-after: avoid; }
+  #print p, #print ul, #print ol { margin: 1.5mm 0; max-width: none; }
+  #print table { border-collapse: collapse; width: 100%; margin-top: 5mm; }
+  #print th, #print td { border: 1px solid #000; padding: 2.5mm; text-align: left; vertical-align: top; }
+  #print thead { font-weight: 700; }
+  #print tbody tr { height: 24mm; break-inside: avoid; }
+  #print th:first-child { width: 27mm; }
+  #print td:nth-child(2) { width: 52mm; font-weight: 700; }
+  #print td:last-child { width: 28mm; }
+  #print .sessions { break-before: page; }
+  #print section { border-top: 1px solid #000; padding: 4mm 0 5mm; break-inside: avoid; }
+  #print .sum { font-weight: 700; }
+  #print .term { text-decoration: none; color: inherit; font: inherit; }
+  #print .moves > li { border-top: 1px solid #999; padding: 1.5mm 0; break-inside: avoid; }
+  #print .stepsl > li { break-inside: avoid; }
+  /* only useful on a screen: the ride's coloured shape, and the question under its steps */
+  #print .shape, #print .def, #print .stepsl + p { display: none; }
+}

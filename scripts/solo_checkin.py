@@ -651,7 +651,8 @@ def saved(body, today):
 
 def push(body, today):
     """Send a saved week to intervals.icu. With anything to warn about it asks first: {confirm:
-    sentences}, and sends only when the request says `confirmed`."""
+    sentences}, and sends only when the request says `confirmed`. Days before today are left
+    alone, and so are those before `from`, the first day an Adjustment changed."""
     path = record(body)
     if not is_connected():
         raise icu.PlanError("intervals.icu isn't connected.")
@@ -660,8 +661,12 @@ def push(body, today):
     asks += [w["text"] for w in view["warnings"]]
     if asks and body.get("confirmed") is not True:
         return dict(confirm=asks)
+    try:
+        first = max(today, dt.date.fromisoformat(body.get("from") or view["start"]))
+    except (TypeError, ValueError):
+        raise icu.PlanError("The page asked to send from a day that can't be read. Reload it.") from None
     start_day = dt.date.fromisoformat(view["start"])
-    sent = icu.send_push(icu.prepare_push(path, today if today > start_day else None, allow_warnings=True))
+    sent = icu.send_push(icu.prepare_push(path, first if first > start_day else None, allow_warnings=True))
     return dict(pushed=sent["pushed"], errors=sent["push_errors"])
 
 

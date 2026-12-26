@@ -6,7 +6,7 @@
 .starters b { font: 700 1.2rem var(--head); }
 #main > .box, #main fieldset > .box { background: var(--paper); }
 #main fieldset.box { padding: .8rem; }
-.ask { margin: 1.2rem 0 1.6rem; }
+.question { margin: 1.2rem 0 1.6rem; }
 .gap-above { margin-top: 1.6rem; }
 input.short { width: 7rem; }
 .daywarn.field { margin: .5rem 0; }

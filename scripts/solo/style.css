@@ -133,6 +133,18 @@ label.block { display: block; font-weight: 700; margin: .6rem 0 .3rem; }
 .body .box h3 { margin-top: 0; }
 .acts { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: 1rem; }
 
+/* the current week (screens/now.js) */
+.weeks { display: flex; gap: .4rem 1.5rem; flex-wrap: wrap; margin-top: .6rem; }
+.weeks button { background: none; border: 0; border-bottom: 4px solid transparent; padding: .3rem 0; min-height: 44px; font-weight: 600; }
+.weeks button[aria-current] { border-color: var(--ember); }
+.weeks button:hover { text-decoration: underline; text-underline-offset: 5px; }
+.weeks:empty { display: none; }
+.ask { padding: 0 1rem .8rem 5.4rem; }
+.changes { list-style: none; padding: 0; }
+.changes li { background: var(--paper); border-radius: .6rem; padding: .8rem 1rem; margin-bottom: .5rem; }
+.changes label { display: block; margin: .3rem 0; }
+.changes input { width: 100%; }
+
 /* done */
 .outs { list-style: none; padding: 0; margin: 1.5rem 0; }
 .outs > li { border-top: 1px solid var(--line); padding: 1.2rem 0; display: grid; grid-template-columns: 1fr auto; gap: .4rem 1.2rem; align-items: center; }
@@ -157,7 +169,7 @@ dialog .nav { margin: 1.2rem 0 0; }
   .burn { gap: .2rem; }
   .burn .k, .burn .m { font-size: .74rem; letter-spacing: -.01em; }
   .burn .lab { font-size: .95rem; }
-  .why, .body { padding-left: 1rem; }
+  .why, .body, .ask { padding-left: 1rem; }
   .daywarn { margin-left: 1rem; }
   .dayhead { grid-template-columns: 3rem 1fr; }
   .dayhead .open { grid-column: 2; }
