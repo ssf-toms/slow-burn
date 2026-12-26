@@ -424,6 +424,16 @@ class Draft(Planning):
         option = next(o for o in to_tuesday if o["day"] == "Tue")
         self.assertIn("first training day after being ill", " ".join(option["warnings"]))
 
+    def test_the_draft_after_illness_never_warns_about_its_own_walk(self):
+        profile = self.dir / "profile.md"
+        text = example_profile("profile-gym.md")
+        profile.write_text(re.sub(r"(?m)^(\| Mon \|).*", r"\1 Strength: strength | Strength: strength | Strength: strength |",
+                                  re.sub(r"Endurance: \w+[^|]*", "Recovery: rest ", text)), encoding="utf-8")
+        _, view = self.draft(done={}, ill=True)
+        self.assertEqual(view["days"][0]["row"]["workouts"], ["rec-walk"])
+        self.assertTrue(any(d["session"] == "Strength" for d in view["days"][1:]))
+        self.assertNotIn("being ill", self.texts(view))
+
     def test_a_request_it_never_made_is_refused(self):
         body, _ = self.draft()
         first = body["days"][0]

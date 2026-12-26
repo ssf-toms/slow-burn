@@ -365,14 +365,15 @@ def problem_days(text):
     return [d for d in icu.DAYS if re.search(rf"\b{d}\b", text)]
 
 
-def own_warnings(plan, away=(), ill=False):
+def own_warnings(plan, bank, away=(), ill=False):
     """What only the page knows to warn about: a Session on an `away` day, and a first training
     day that isn't easy when the athlete is just back from being ill (docs/planning-rules.md)."""
     out = [f"{d['day']}: You said you can't train on {d['day']}, but it has something planned."
            for d in plan["days"] if d["day"] in away and (d["workouts"] or d["addon"])]
-    first = next((d for d in plan["days"] if d["workouts"] and d["session"] not in ("Recovery", "")), None)
-    if ill and first and first["session"] != "Endurance":
-        out.append(f"{first['day']}: This is your first training day after being ill, so an easy Session or "
+    first = planner.hard_day_back((d["day"], d["session"], {bank[i]["sport"] for i in d["workouts"] if i in bank})
+                                  for d in plan["days"] if d["workouts"]) if ill else None
+    if first:
+        out.append(f"{first}: This is your first training day after being ill, so an easy Session or "
                    "a walk would be better.")
     return out
 
@@ -381,7 +382,7 @@ def problems(plan, bank, profile, away=(), ill=False):
     """Everything to say about a week, as {text, days, error}. With an error it can't be saved."""
     fm = dict(week=icu.week_id(plan["start"]), level=plan["level"])
     _events, errors, warnings = icu.check_week(fm, plan["days"], bank, profile)
-    said = [(t, True) for t in errors] + [(t, False) for t in warnings + own_warnings(plan, away, ill)]
+    said = [(t, True) for t in errors] + [(t, False) for t in warnings + own_warnings(plan, bank, away, ill)]
     return [dict(text=words(t, bank), days=problem_days(t), error=error) for t, error in dict(said).items()]
 
 

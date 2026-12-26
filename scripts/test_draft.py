@@ -457,6 +457,13 @@ class AfterIllness(Drafting):
                     self.assertIn("always on that day", self.day(plan, "Mon")["reason"])
                     self.assertEqual(self.day(plan, "Wed")["session"], "Endurance")
 
+    def test_a_walk_in_the_template_is_the_first_day_back(self):
+        plan = self.back(with_cells(rider(), Mon="Recovery: walk"))
+        self.assertEqual([d["session"] for d in plan["days"]][:2], ["Recovery", "Quality"])
+        self.assertNotIn("ill", self.day(plan, "Tue")["reason"])
+        plan = self.back(with_cells(rider(), Mon="Recovery: mobility"))  # not a walk, and no training either
+        self.assertEqual(self.day(plan, "Tue")["session"], "Endurance")
+
     def test_a_week_with_every_day_unavailable_is_just_rest(self):
         self.assertTrue(all(d["workouts"] == [] for d in self.back(rider(), icu.DAYS)["days"]))
 

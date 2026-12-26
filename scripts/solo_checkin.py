@@ -452,8 +452,8 @@ def with_rows(plan, rows):
 
 def own_new(c, plan, rows):
     """The page's own warnings that changing these rows would add."""
-    now = solo_week.own_warnings(plan, c.away, c.ill)
-    return [w for w in solo_week.own_warnings(with_rows(plan, rows), c.away, c.ill) if w not in now]
+    now = solo_week.own_warnings(plan, c.bank, c.away, c.ill)
+    return [w for w in solo_week.own_warnings(with_rows(plan, rows), c.bank, c.away, c.ill) if w not in now]
 
 
 def swaps(body, today):

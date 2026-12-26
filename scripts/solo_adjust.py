@@ -126,7 +126,7 @@ class Adjustment:
         out, ill = [], [icu.DAYS.index(d) for d in self.ill()]
         if ill:
             back = dict(plan, days=plan["days"][max(ill) + 1:])
-            out += [w for w in solo_week.own_warnings(back, ill=True)
+            out += [w for w in solo_week.own_warnings(back, self.bank, ill=True)
                     if self.can_change(plan["days"][icu.DAYS.index(w.partition(":")[0])])]
         fixed = (self.profile.get("availability") or {}).get("fixed") or {}
         for was in self.old:

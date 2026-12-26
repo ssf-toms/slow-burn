@@ -160,6 +160,17 @@ class Changing(Adjusting):
         easy = self.moved(rest, "Thu", "Sun")
         self.assertNotIn("being ill", self.texts(self.post("/api/adjust/week", {**easy, "ill": ["Wed"]})))
 
+    def test_a_walk_after_an_ill_day_is_the_first_day_back(self):
+        body, view = self.open()
+        rest = {**self.rested(body, view, "Wed"), "ill": ["Wed"]}
+        options = self.post("/api/adjust/swaps", {**rest, "day": "Thu"})["options"]
+        walk = next(o for o in options if o["row"]["workouts"] == ["rec-walk"])
+        self.assertNotIn("being ill", " ".join(walk["warnings"]))
+        moved = self.put(self.moved(rest, "Thu", "Fri"), dict(walk["row"]))
+        got = self.post("/api/adjust/week", moved)
+        self.assertEqual(self.by_day(got)["Fri"]["session"], "Quality")
+        self.assertNotIn("being ill", self.texts(got))
+
     def test_an_ill_day_still_counts_the_next_time_the_page_opens(self):
         body, view = self.open()
         self.post("/api/adjust/save", {**self.rested(body, view, "Wed"), "ill": ["Wed"], "reasons": {"Wed": "a cold"}})
