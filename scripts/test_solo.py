@@ -1,0 +1,666 @@
+"""Tests for the solo page's server (solo.py), over HTTP on 127.0.0.1. Run with:
+python3 -m unittest discover -s scripts (on Windows: py -m unittest discover -s scripts)
+
+Every Record and profile here is invented, or comes from examples/. Nothing reaches
+intervals.icu: icu.call is replaced in every test."""
+import datetime as dt
+import http.client
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import threading
+import unittest
+from pathlib import Path
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import icu  # noqa: E402
+import planner  # noqa: E402
+import solo  # noqa: E402
+from test_icu import EXAMPLES, athlete_dir, example_profile  # noqa: E402
+
+SCRIPTS = Path(__file__).resolve().parent
+KEY = "s3cret-key"
+SUNDAY = dt.date(2026, 11, 1)  # the last day of examples/2026-W44.md
+WEEK_44 = {"Tue": {"mark": "done", "effort": 6}, "Wed": {"mark": "swapped", "sport": "run"},
+           "Thu": {"mark": "done", "effort": 8}, "Sat": {"mark": "done"}, "Sun": {"mark": "missed"}}
+
+
+class Page(unittest.TestCase):
+    """A running server for the triathlete in examples/profile.md, on the Sunday of a week they
+    planned and haven't looked back at."""
+    profile, today = "profile.md", SUNDAY
+
+    def setUp(self):
+        self.dir = athlete_dir(self, example_profile(self.profile) if self.profile else None)
+        (self.dir / "weeks").mkdir()
+        self.api = mock.Mock(side_effect=AssertionError("a test tried to reach intervals.icu"))
+        patches = [mock.patch.object(icu, "call", self.api), mock.patch.object(icu, "ATHLETE", None),
+                   mock.patch.object(icu, "KEY_FILE", self.dir / "no-key")]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+        os.environ.pop("INTERVALS_API_KEY", None)  # athlete_dir's patch puts it back
+        self.records()
+        self.serve()
+
+    def records(self):
+        self.earlier("2026-W43", "2026-10-19")
+        self.last = self.unreviewed("2026-W44.md")
+
+    def earlier(self, week, start):
+        """A Normal week before the last one, looked back at. Threshold is the ride's next Ladder."""
+        path = self.unreviewed("2026-W44.md", f"{week}.md")
+        text = re.sub(r"\| 1[01]-\d\d \|", "|       |", path.read_text(encoding="utf-8"))
+        path.write_text(text.replace("2026-W44", week).replace("2026-10-26", start)
+                        + "\n## Next\n\n- Ladders: ride: ss-2 · th-2 · vo2-2 · ride → threshold · "
+                          "run: run-tempo-2 · run-th-2 · run-vo2-2 · run → tempo\n", encoding="utf-8")
+
+    def unreviewed(self, example, name=None, **replace):
+        """An example Record in weeks/, as it is before its Check-in."""
+        text = (EXAMPLES / example).read_text(encoding="utf-8")
+        text = text[:text.index("## Review")] + "## Review\n" if "## Review" in text else text
+        text = re.sub(r"\| [^|]*\|$", "|      |", text, flags=re.M)
+        text = text.replace("|      |\n|-----", "| Done |\n|-----", 1)
+        path = self.dir / "weeks" / (name or example)
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def serve(self):
+        self.server = solo.make_server(port=0, today=lambda: self.today)
+        self.port = self.server.server_address[1]
+        thread = threading.Thread(target=self.server.serve_forever, kwargs={"poll_interval": 0.01})
+        thread.start()
+        self.addCleanup(thread.join)
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+        page = self.request("GET", "/")[2].decode()
+        self.token = re.search(r'name="token" content="([^"]+)"', page)[1]
+
+    def request(self, method, path, body=None, headers=None):
+        """(status, headers, body) of one request, with only the headers given."""
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        try:
+            c.request(method, path, body, headers or {})
+            r = c.getresponse()
+            return r.status, r.headers, r.read()
+        finally:
+            c.close()
+
+    def headers(self, **changes):
+        headers = {"Origin": f"http://127.0.0.1:{self.port}", "Content-Type": "application/json",
+                   "X-Slow-Burn-Token": self.token, **changes}
+        return {k: v for k, v in headers.items() if v is not None}
+
+    def post(self, path, body=None, status=200):
+        got, _, raw = self.request("POST", path, json.dumps(body or {}), self.headers())
+        self.assertEqual(got, status, raw.decode())
+        return json.loads(raw)
+
+
+class Security(Page):
+    def refused(self, method, path, body=None, **headers):
+        status, _, raw = self.request(method, path, body, self.headers(**headers))
+        self.assertIn(status, (400, 403, 404, 411, 413, 415), raw)
+        self.assertNotIn(self.token.encode(), raw)
+        return status
+
+    def test_it_listens_on_this_computer_only(self):
+        self.assertEqual(self.server.server_address[0], "127.0.0.1")
+
+    def test_a_wrong_host_is_refused_even_for_the_page(self):
+        for host in ("evil.example", f"evil.example:{self.port}", "127.0.0.1:1", ""):
+            with self.subTest(host):
+                self.assertEqual(self.refused("GET", "/", Host=host), 403)
+                self.assertEqual(self.refused("POST", "/api/start", "{}", Host=host), 403)
+
+    def test_a_wrong_or_missing_origin_is_refused(self):
+        for origin in ("http://evil.example", "null", "http://127.0.0.1:1",
+                       f"https://127.0.0.1:{self.port}", None):
+            with self.subTest(origin):
+                self.assertEqual(self.refused("POST", "/api/start", "{}", Origin=origin), 403)
+        self.assertEqual(self.refused("GET", "/", Origin="http://evil.example"), 403)
+
+    def test_a_wrong_or_missing_token_is_refused(self):
+        for token in ("", "nope", "é", None):
+            with self.subTest(token):
+                self.assertEqual(self.refused("POST", "/api/start", "{}", **{"X-Slow-Burn-Token": token}), 403)
+
+    def test_only_json_of_a_sensible_size_is_read(self):
+        self.assertEqual(self.refused("POST", "/api/start", "{}", **{"Content-Type": "text/plain"}), 415)
+        self.assertEqual(self.refused("POST", "/api/start", None, **{"Content-Length": str(10 ** 9)}), 413)
+        self.assertEqual(self.refused("POST", "/api/start", None, **{"Content-Length": "-1"}), 400)
+        for body in ("{", "[]", '"x"', b"\xff"):
+            self.assertEqual(self.refused("POST", "/api/start", body), 400)
+
+    def test_only_the_page_files_are_served(self):
+        for path in ("/solo.py", "/../solo.py", "/%2e%2e/solo.py", "/..%2fsolo.py", "//etc/passwd",
+                     "/.intervals-key", "/screens", "/api/start", "/api/nothing"):
+            with self.subTest(path):
+                self.assertEqual(self.refused("GET", path), 404)
+        self.assertEqual(self.refused("POST", "/api/nothing", "{}"), 404)
+
+    def test_the_page_and_its_files_come_with_a_strict_policy(self):
+        page = self.request("GET", "/")[2].decode()
+        self.assertNotIn("{{", page)
+        for path in ["/"] + re.findall(r'(?:src|href)="(/[^"]+)"', page):
+            with self.subTest(path):
+                status, headers, body = self.request("GET", path)
+                self.assertEqual(status, 200)
+                policy = headers["Content-Security-Policy"]
+                self.assertIn("default-src 'none'", policy)
+                self.assertNotIn("unsafe", policy)
+                self.assertEqual(headers["X-Content-Type-Options"], "nosniff")
+                self.assertEqual(headers["Cache-Control"], "no-store")
+
+    def test_nothing_on_the_page_comes_from_elsewhere_or_is_put_in_as_html(self):
+        files = [p for p in (SCRIPTS / "solo").rglob("*") if p.is_file()]
+        self.assertTrue(files)
+        for p in files:
+            text = p.read_text(encoding="utf-8")
+            with self.subTest(p.name):
+                self.assertNotRegex(text, r"innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(")
+                self.assertNotRegex(text, r"(src|href)=[\"']?(https?:)?//|@import|url\(\s*[\"']?https?:")
+
+
+class Starting(Page):
+    def test_solo_py_and_the_solo_folder_can_share_a_name(self):
+        self.assertEqual(Path(solo.__file__), SCRIPTS / "solo.py")
+        r = subprocess.run([sys.executable, str(SCRIPTS / "solo.py"), "--help"], capture_output=True,
+                           encoding="utf-8", cwd=self.dir)
+        self.assertEqual((r.returncode, r.stderr), (0, ""))
+        self.assertIn("solo.py", r.stdout)
+
+    def test_it_takes_another_port_when_its_own_is_taken(self):
+        other = solo.make_server(port=self.port)
+        self.addCleanup(other.server_close)
+        self.assertNotEqual(other.server_address[1], self.port)
+
+
+class LastWeek(Page):
+    """Screen 1: looking back."""
+    def start(self):
+        return self.post("/api/start")
+
+    def review(self, done, **more):
+        return self.post("/api/review", {"last": self.post("/api/start")["last"], "answers": {"done": done, **more}})
+
+    def test_it_opens_on_the_last_record_and_the_coming_week(self):
+        got = self.start()
+        self.assertEqual(got["target"], {"week": "2026-W45", "start": "2026-11-02", "dates": "Monday 2 to Sunday 8 November",
+                                         "saved": False})
+        last = got["last"]
+        self.assertEqual((last["week"], last["reviewed"], last["over"], last["weeksWithout"]),
+                         ("2026-W44", False, True, 0))
+        by = {d["day"]: d for d in last["days"]}
+        self.assertEqual(by["Tue"]["title"], "Threshold ride")
+        self.assertEqual(by["Tue"]["marks"], ["done", "partly", "missed"])
+        self.assertTrue(by["Tue"]["quality"])
+        self.assertEqual(by["Wed"]["marks"], ["done", "partly", "missed", "swapped"])
+        self.assertEqual([s for s, _ in by["Wed"]["swapTo"]], ["run", "swim"])
+        self.assertEqual(by["Mon"]["marks"], [])  # a rest day: nothing to ask
+
+    def test_each_quality_session_says_what_its_effort_means(self):
+        got = self.review({"Tue": {"mark": "done", "effort": 6}, "Thu": {"mark": "done", "effort": 8}})
+        self.assertIn("one step up, to 3 × 10 min", got["messages"]["Tue"])
+        self.assertIn("stays at this step (3 × 8 min)", got["messages"]["Thu"])
+        got = self.review({"Tue": {"mark": "done", "effort": 7, "cut": 2}, "Thu": {"mark": "partly"}})
+        self.assertIn("If the next one is this hard too, it drops a step", got["messages"]["Tue"])
+        self.assertIn("stays at this step", got["messages"]["Thu"])
+
+    def test_it_lists_what_is_still_to_answer(self):
+        got = self.review({"Tue": {"mark": "done"}, "Wed": {"mark": "swapped"}, "Sat": {"mark": "done"}})
+        self.assertEqual(got["unanswered"], [{"day": "Tue", "what": "effort"}, {"day": "Wed", "what": "sport"},
+                                             {"day": "Thu", "what": "mark"}, {"day": "Sun", "what": "mark"}])
+
+    def test_only_an_endurance_session_can_be_swapped(self):
+        last = self.start()["last"]
+        for done in ({"Tue": {"mark": "swapped", "sport": "run"}}, {"Tue": {"mark": "done", "effort": 11}},
+                     {"Tue": "✓"}, {"Tue": {"mark": "great"}}, {"Mon | x": {"mark": "done"}}):
+            with self.subTest(done):
+                self.post("/api/review", {"last": last, "answers": {"done": done}}, status=422)
+
+    def test_a_week_that_is_not_over_says_so(self):
+        self.today = dt.date(2026, 10, 30)
+        last = self.start()["last"]
+        self.assertFalse(last["over"])
+        self.assertEqual([d["day"] for d in last["days"] if d["toCome"]], ["Sat", "Sun"])
+
+    def test_a_monday_without_a_record_plans_the_week_that_has_begun(self):
+        self.today = dt.date(2026, 11, 2)
+        self.assertEqual(self.start()["target"]["week"], "2026-W45")
+
+    def test_weeks_without_a_plan_are_counted(self):
+        self.today = dt.date(2026, 11, 22)
+        got = self.start()
+        self.assertEqual((got["target"]["week"], got["last"]["weeksWithout"]), ("2026-W48", 3))
+
+    def test_a_record_already_looked_back_at_is_not_asked_about_again(self):
+        shutil.copyfile(EXAMPLES / "2026-W44.md", self.last)
+        self.assertTrue(self.start()["last"]["reviewed"])
+
+    def test_a_week_that_is_planned_already_is_shown(self):
+        self.today = dt.date(2026, 11, 2)
+        shutil.copyfile(EXAMPLES / "2026-W44.md", self.last)
+        self.unreviewed("profile-2026-W45.md", "2026-W45.md")
+        self.unreviewed("profile-2026-W45.md", "2026-W46.md")
+        path = self.dir / "weeks" / "2026-W46.md"
+        text = path.read_text(encoding="utf-8").replace("2026-W45", "2026-W46").replace("2026-11-02", "2026-11-09")
+        for i in range(7):
+            text = text.replace(f"| 11-{2 + i:02d} |", f"| @{9 + i:02d} |")
+        path.write_text(text.replace("| @", "| 11-"), encoding="utf-8")
+        got = self.start()
+        self.assertEqual((got["target"]["week"], got["target"]["saved"]), ("2026-W46", True))
+        self.assertEqual(self.post("/api/saved", {"week": "2026-W46"})["days"][1]["title"], "Sweet Spot ride")
+
+    def test_a_record_that_cannot_be_read_is_named(self):
+        for text in ("nonsense", "---\nweek: 2026-W40\n---\n"):
+            (self.dir / "weeks" / "2026-W40.md").write_text(text, encoding="utf-8")
+            self.assertIn("2026-W40.md", self.post("/api/start", status=422)["error"])
+
+    def test_after_a_test_it_offers_a_new_number_and_not_before(self):
+        self.last.write_text(self.last.read_text(encoding="utf-8").replace(
+            "| Quality        | th-2             |", "| Test | ftp-ramp-test |"), encoding="utf-8")
+        self.assertEqual(self.review({"Tue": {"mark": "missed"}})["tested"], [])
+        self.assertEqual(self.review({"Tue": {"mark": "done"}})["tested"], ["ride"])
+
+
+class NoProfile(Page):
+    profile = None
+
+    def records(self):
+        pass
+
+    def test_it_explains_what_is_missing(self):
+        got = self.post("/api/start")
+        self.assertEqual(got["problem"], "no-profile")
+
+
+class Rides(Page):
+    def connect(self, activities=(), fitness=()):
+        def call(method, path, body=None, athlete_id=None, /, **query):
+            self.assertEqual(method, "GET")
+            return list(activities) if path == "/activities" else list(fitness)
+        self.api.side_effect = call
+        icu.ATHLETE = "i1"
+        os.environ["INTERVALS_API_KEY"] = KEY
+
+    def ride(self, date, minutes, kind="Ride"):
+        return {"start_date_local": f"{date}T07:00:00", "type": kind, "moving_time": minutes * 60,
+                "name": "<script>alert(1)</script>"}
+
+    def rides(self, status=200):
+        self.post("/api/start")
+        return self.post("/api/rides", status=status)
+
+    def test_without_intervals_icu_nothing_is_asked_of_it(self):
+        self.assertEqual(self.rides(), {"connected": False})
+        self.api.assert_not_called()
+
+    def test_a_ride_of_about_the_planned_length_is_filled_in_as_done(self):
+        self.connect([self.ride("2026-10-27", 57, "VirtualRide"), self.ride("2026-10-28", 20),
+                      self.ride("2026-10-29", 50, "Run")])
+        got = self.rides()
+        self.assertEqual(got["days"]["Tue"], {"text": "57 min ride found", "done": True})
+        self.assertEqual(got["days"]["Wed"], {"text": "20 min ride found", "done": False})
+        self.assertNotIn("Thu", got["days"])  # a run was planned, and runs are reported by hand
+
+    def test_when_it_cannot_be_reached_the_page_says_so_without_the_key(self):
+        self.connect()
+        self.api.side_effect = icu.ApiError(f"can't reach intervals.icu: {KEY}")
+        got = self.rides()
+        self.assertIn("can't reach intervals.icu", got["error"])
+        self.assertNotIn(KEY, json.dumps(got))
+
+
+class Planning(Page):
+    """Screens 2 and 3."""
+    def said(self, level="normal", done=None, **choices):
+        """A request as the page sends it, before the week is drafted."""
+        got = self.post("/api/start")
+        return {"target": got["target"]["week"], "last": {k: got["last"][k] for k in ("week", "version")},
+                "answers": {"done": WEEK_44 if done is None else done, "feel": "Tired legs"},
+                "choices": {"level": level, "away": [], "ill": False, "ladders": "keep", **choices}}
+
+    def draft(self, level="normal", **choices):
+        """(request, view): the request holds the drafted rows, ready for the next one."""
+        body = self.said(level, **choices)
+        view = self.post("/api/draft", body)
+        return {**body, "days": [d["row"] for d in view["days"]]}, view
+
+    def swapped(self, body, day, option):
+        return {**body, "days": [option["row"] if r["day"] == day else r for r in body["days"]]}
+
+    def texts(self, view):
+        return " ".join(w["text"] for w in view["warnings"])
+
+
+class Choices(Planning):
+    def test_normal_is_recommended_without_a_load_warning(self):
+        got = self.post("/api/choices", self.said())
+        self.assertEqual((got["recommended"], got["loadWarning"]), ("normal", False))
+        texts = {l["id"]: l["text"] for l in got["levels"]}
+        self.assertEqual(texts["push"], "6 training days and 1 easier one. Two hard Sessions. Easy rides of 60–75 min. "
+                                        "Easy runs of 45–70 min. 4 rounds of strength.")
+
+    def test_light_is_recommended_when_a_load_warning_triggers(self):
+        self.earlier("2026-W42", "2026-10-12")
+        got = self.post("/api/choices", self.said())
+        self.assertEqual((got["recommended"], got["loadWarning"]), ("light", True))
+        self.assertIn("last three weeks were all Normal or Push", got["why"])
+        for level, answer in (("light", "accepted"), ("push", "overridden")):
+            with self.subTest(level):
+                body, _ = self.draft(level)
+                self.post("/api/save", body)
+                path = self.dir / "weeks" / "2026-W45.md"
+                self.assertEqual(planner.read_record(path)["load_warning"], f"3 normal+ weeks; {answer}")
+                path.unlink()
+                self.unreviewed("2026-W44.md")
+
+    def test_light_is_recommended_after_being_ill(self):
+        self.assertEqual(self.post("/api/choices", self.said(ill=True))["recommended"], "light")
+
+
+class Draft(Planning):
+    def test_the_draft_carries_on_from_last_weeks_answers(self):
+        _, view = self.draft()
+        by = {d["day"]: d for d in view["days"]}
+        self.assertEqual([d["name"] for d in view["days"]][::6], ["Monday", "Sunday"])
+        self.assertEqual(by["Tue"]["row"]["workouts"], ["vo2-2"])  # Threshold was done, so VO2max is next
+        self.assertEqual(by["Thu"]["row"]["workouts"], ["run-th-2"])
+        self.assertEqual(by["Tue"]["title"], "VO2max ride")
+        self.assertEqual(by["Tue"]["summary"], "5 × 3 min hard, 55 min in all")
+        self.assertIn("VO2max's turn", by["Tue"]["reason"])
+
+    def test_a_quality_session_left_out_or_without_an_effort_keeps_its_step(self):
+        _, view = self.draft(done={})
+        self.assertEqual(view["days"][1]["row"]["workouts"], ["th-2"])
+        _, view = self.draft(done={"Tue": {"mark": "done"}})
+        self.assertEqual(view["days"][1]["row"]["workouts"], ["vo2-2"])
+
+    def test_the_instructions_are_ready_to_show(self):
+        body, view = self.draft()
+        ride = next(p for p in view["days"][1]["parts"] if p["type"] == "ride")
+        self.assertEqual([g["name"] for g in ride["groups"]],
+                         ["Warm up", "Repeat 5 times", "Easy spin", "Cool down"])
+        self.assertEqual(ride["groups"][1]["steps"][0], {"minutes": 3, "length": "3 min", "percent": 110,
+                                                         "target": "253 watts", "effort": "very hard"})
+        run = view["days"][3]["parts"]
+        self.assertEqual(run[0]["items"][0], "Warm-up: 15 min easy (5:20–5:40/km), with 4 × 20 s strides at the end.")
+        addon = next(p for p in view["days"][2]["parts"] if p["type"] == "moves")
+        self.assertEqual((addon["field"], addon["rounds"], len(addon["moves"])), ("addon", 3, 3))
+
+    def test_a_missing_pace_is_put_in_plain_words(self):
+        path = self.dir / "profile.md"
+        path.write_text(re.sub(r"(easy|threshold)_run_pace: .*\n", "", example_profile()), encoding="utf-8")
+        _, view = self.draft()
+        said = json.dumps(view, ensure_ascii=False)
+        self.assertIn("the profile has no threshold run pace", said)
+        self.assertNotIn("run_pace", said)
+        view = self.post("/api/saved", {"week": "2026-W44"})
+        self.assertIn("Run Tempo 2: 3×8 min goes by your easy run pace, which isn't in your profile yet. "
+                      "Go by feel instead", self.texts(view))
+        self.assertNotIn("run_pace", json.dumps(view))
+
+    def test_unavailable_days_are_planned_around_and_filling_one_warns(self):
+        body, view = self.draft(away=["Tue"])
+        self.assertEqual(view["days"][1]["title"], "Rest")
+        self.assertIn("Tuesday is unavailable", view["days"][1]["reason"])
+        options = self.post("/api/swaps", {**body, "day": "Tue"})["options"]
+        ride = next(o for o in options if o["row"]["workouts"])
+        self.assertIn("You said you can't train on Tuesday", " ".join(ride["warnings"]))
+        self.assertIn("You said you can't train on Tuesday",
+                      self.texts(self.post("/api/week", self.swapped(body, "Tue", ride))))
+
+    def test_after_illness_a_hard_first_day_warns(self):
+        body, view = self.draft(ill=True)
+        self.assertEqual(view["days"][1]["session"], "Endurance")
+        self.assertNotIn("being ill", self.texts(view))
+        hard = next(d["day"] for d in view["days"] if d["session"] == "Quality")
+        to_tuesday = self.post("/api/moves", {**body, "day": hard})["options"]
+        option = next(o for o in to_tuesday if o["day"] == "Tue")
+        self.assertIn("first training day after being ill", " ".join(option["warnings"]))
+
+    def test_a_request_it_never_made_is_refused(self):
+        body, _ = self.draft()
+        first = body["days"][0]
+        for change in ({"workouts": ["x | y"]}, {"workouts": ["nope"]}, {"session": "Party"}, {"place": "moon"},
+                       {"workouts": "th-2"}, {"day": "Tue"}, {"extend": ["th-2", 10]}, {"reason": 5}):
+            with self.subTest(change):
+                self.post("/api/week", {**body, "days": [{**first, **change}] + body["days"][1:]}, status=422)
+        self.post("/api/week", {**body, "days": []}, status=422)
+        self.post("/api/draft", {**body, "target": "2026-W01"}, status=422)
+        self.post("/api/draft", {**body, "choices": {"level": "extreme"}}, status=422)
+        self.post("/api/draft", {**body, "choices": []}, status=422)
+
+
+class Changes(Planning):
+    def options(self, body, day, **more):
+        return self.post("/api/swaps", {**body, "day": day, **more})["options"]
+
+    def test_a_test_is_offered_only_for_quality_and_last(self):
+        path = self.dir / "profile.md"
+        path.write_text(example_profile().replace("home: [", "home: [smart-trainer, "), encoding="utf-8")
+        body, view = self.draft()
+        for d in view["days"]:
+            tests = [n for n, o in enumerate(self.options(body, d["day"])) if o["row"]["session"] == "Test"]
+            self.assertEqual(tests, [len(self.options(body, "Tue")) - 1] if d["day"] == "Tue" else
+                             tests if d["session"] == "Quality" else [])
+        rest = json.dumps([view, self.post("/api/choices", body), self.post("/api/start")])
+        self.assertNotRegex(rest, r"(?i)\b(FTP|run|fitness) tests?\b")
+
+    def test_a_swap_says_what_it_replaced_and_can_be_put_back(self):
+        body, view = self.draft()
+        option = next(o for o in self.options(body, "Sun") if o["row"]["session"] == "Recovery")
+        body = self.swapped(body, "Sun", option)
+        week = self.post("/api/week", body)
+        self.assertTrue(week["days"][6]["reason"].startswith("You chose this instead of Easy run"))
+        back = self.options(body, "Sun")[0]
+        self.assertEqual(back["note"], "What Slow Burn first planned.")
+        self.assertEqual(back["row"]["workouts"], view["days"][6]["row"]["workouts"])
+
+    def test_one_exercise_can_be_swapped(self):
+        body, view = self.draft()
+        old = view["days"][2]["row"]["addon"]
+        option = self.options(body, "Wed", exercise=old[0])[0]
+        self.assertTrue(option["same"])
+        self.assertEqual(option["row"]["addon"][1:], old[1:])
+        self.assertNotEqual(option["row"]["addon"][0], old[0])
+
+    def test_a_swap_that_puts_hard_days_together_warns_in_plain_words(self):
+        body, _ = self.draft()
+        option = next(o for o in self.post("/api/moves", {**body, "day": "Tue"})["options"] if o["day"] == "Wed")
+        self.assertIn("Wednesday and Thursday are hard days in a row", " ".join(option["warnings"]))
+        self.assertIn("moves to Tuesday", option["summary"])
+        rows = {r["day"]: r for r in option["rows"]}
+        week = self.post("/api/week", {**body, "days": [rows.get(r["day"], r) for r in body["days"]]})
+        self.assertIn("hard days in a row", self.texts(week))
+        self.assertEqual(week["days"][2]["title"], "VO2max ride")
+
+
+class Saving(Planning):
+    path = property(lambda self: self.dir / "weeks" / "2026-W45.md")
+
+    def test_a_check_in_saves_both_records_and_the_next_one_can_carry_on(self):
+        body, view = self.draft()
+        got = self.post("/api/save", body)
+        self.assertEqual([d["title"] for d in got["days"]], [d["title"] for d in view["days"]])
+        last, new = planner.load_records()[-2:]
+        self.assertEqual([d["done"] for d in last["days"]], ["✓", "✓ 6", "↔ run", "✓ 8", "✓", "✓", "✗"])
+        self.assertEqual(last["next"], ["Ladders: ride: ss-2 · th-3 · vo2-2 · ride → vo2max · "
+                                        "run: run-tempo-2 · run-th-2 · run-vo2-2 · run → threshold"])
+        text = self.last.read_text(encoding="utf-8")
+        self.assertIn("- Ladders: th-2 at 6/10 → climb · run-tempo-2 at 8/10 → repeat", text)
+        self.assertIn("- How it felt: Tired legs", text)
+        self.assertEqual((new["week"], new["level"], new["load_warning"]), ("2026-W45", "normal", "none"))
+        r = subprocess.run([sys.executable, str(SCRIPTS / "icu.py"), "push-week", str(self.path), "--dry-run"],
+                           capture_output=True, encoding="utf-8")
+        self.assertEqual(r.returncode, 0, r.stderr)
+
+    def test_the_reasoning_says_why(self):
+        body, _ = self.draft("push", away=["Fri"])
+        self.post("/api/save", body)
+        text = self.path.read_text(encoding="utf-8")
+        self.assertIn("Push, chosen over the recommended Normal.", text)
+        self.assertIn("Unavailable: Fri.", text)
+        self.assertIn("- Tue: It's VO2max's turn", text)
+
+    def test_a_week_saved_elsewhere_meanwhile_is_not_overwritten(self):
+        body, _ = self.draft()
+        self.post("/api/save", body)
+        before = self.path.read_bytes()
+        self.assertEqual(self.post("/api/save", body, status=409)["code"], "exists")
+        self.assertEqual(self.path.read_bytes(), before)
+
+    def test_last_weeks_record_changed_elsewhere_is_not_overwritten(self):
+        body, _ = self.draft()
+        with open(self.last, "a", encoding="utf-8") as f:
+            f.write("- a line of my own\n")
+        self.assertEqual(self.post("/api/save", body, status=409)["code"], "changed")
+        self.assertFalse(self.path.exists())
+
+    def test_what_the_person_types_cannot_change_the_records_shape(self):
+        body = self.said()
+        body["answers"]["feel"] = "Fine\n## Next\n- Ladders: ride: ss-5 <script>alert(1)</script>"
+        view = self.post("/api/draft", body)
+        self.post("/api/save", {**body, "days": [d["row"] for d in view["days"]]})
+        self.assertEqual(len(planner.read_record(self.last)["next"]), 1)
+        self.assertNotIn("ss-5", planner.read_record(self.last)["next"][0])
+
+    def test_after_weeks_without_a_plan_the_steps_can_drop(self):
+        self.today = dt.date(2026, 11, 22)
+        body, view = self.draft(ladders="drop")
+        self.assertEqual(view["days"][1]["row"]["workouts"], ["vo2-1"])
+        self.post("/api/save", body)
+        self.assertIn("ss-1 · th-2 · vo2-1", planner.read_record(self.last)["next"][0])
+
+    def test_the_drop_is_kept_when_last_week_was_already_looked_back_at(self):
+        shutil.copyfile(EXAMPLES / "2026-W44.md", self.last)
+        self.today = dt.date(2026, 11, 22)
+        body, _ = self.draft(ladders="drop", done={})
+        self.post("/api/save", body)
+        self.assertIn("ss-1 · th-2 · vo2-1", planner.read_record(self.last)["next"][0])
+        text = self.last.read_text(encoding="utf-8")
+        self.assertIn("- A good week. Thursday's last tempo rep was hard", text)
+        self.assertIn("| ✓ 6   |", text)
+
+    def test_a_record_already_looked_back_at_stays_as_it_is(self):
+        shutil.copyfile(EXAMPLES / "2026-W44.md", self.last)
+        body, _ = self.draft(done={})
+        self.post("/api/save", body)
+        self.assertEqual(self.last.read_bytes(), (EXAMPLES / "2026-W44.md").read_bytes())
+
+    def test_a_new_number_after_a_test_goes_in_the_profile(self):
+        self.last.write_text(self.last.read_text(encoding="utf-8").replace(
+            "| Quality        | th-2             |", "| Test | ftp-ramp-test |"), encoding="utf-8")
+        body = self.said(done={"Tue": {"mark": "done"}})
+        body["answers"]["ftp"] = "lots"
+        self.post("/api/draft", body, status=422)
+        body["answers"]["ftp"] = "245"
+        view = self.post("/api/draft", body)
+        self.post("/api/save", {**body, "days": [d["row"] for d in view["days"]]})
+        self.assertEqual(icu.load_profile()["ftp"], "245")
+        self.assertIn("ftp: 245", self.path.read_text(encoding="utf-8"))
+        self.assertEqual((self.dir / "profile.md").read_text(encoding="utf-8"),
+                         example_profile().replace("ftp: 230", "ftp: 245"))
+
+    def test_a_number_without_a_test_is_ignored(self):
+        body, _ = self.draft()
+        body["answers"]["ftp"] = "300"
+        self.post("/api/save", body)
+        self.assertEqual(icu.load_profile()["ftp"], "230")
+
+
+class FirstWeek(Planning):
+    def records(self):
+        pass
+
+    def test_a_first_week_starts_from_the_starting_steps(self):
+        self.assertIsNone(self.post("/api/start")["last"])
+        body = {"choices": {"level": "normal"}}
+        self.assertEqual(self.post("/api/choices", body)["recommended"], "normal")
+        view = self.post("/api/draft", body)
+        self.assertEqual(view["days"][1]["row"]["workouts"], ["ss-2"])
+        self.post("/api/save", {**body, "days": [d["row"] for d in view["days"]]})
+        self.assertEqual(len(planner.load_records()), 1)
+
+
+class NoLadders(Planning):
+    profile = "profile-home.md"
+
+    def records(self):
+        self.last = self.unreviewed("profile-home-2026-W45.md", "2026-W45.md")
+        self.today = dt.date(2026, 11, 8)
+
+    def test_a_week_of_strength_and_mobility_can_be_checked_in(self):
+        start = self.post("/api/start")
+        self.assertFalse(start["last"]["reviewed"])
+        done = {d["day"]: {"mark": "done"} for d in start["last"]["days"] if d["marks"]}
+        body, view = self.draft(done=done)
+        strength = next(d for d in view["days"] if d["session"] == "Strength")
+        old = strength["row"]["workouts"][-1]
+        self.assertTrue(self.post("/api/swaps", {**body, "day": strength["day"], "exercise": old})["options"])
+        self.post("/api/save", body)
+        self.today = dt.date(2026, 11, 15)
+        self.assertEqual(self.post("/api/start")["last"]["week"], "2026-W46")
+        (self.dir / "weeks" / "2026-W46.md").unlink()
+        self.assertTrue(self.post("/api/start")["last"]["reviewed"])
+
+
+class Pushing(Planning):
+    """Nothing real is ever sent: icu.call is a stub."""
+    def connect(self):
+        self.sent = []
+
+        def call(method, path, body=None, athlete_id=None, /, **query):
+            self.sent.append((method, path, body))
+            return body if method == "POST" else []
+        self.api.side_effect = call
+        icu.ATHLETE = "i1"
+        os.environ["INTERVALS_API_KEY"] = KEY
+
+    def test_without_intervals_icu_it_says_so(self):
+        body, _ = self.draft()
+        self.post("/api/save", body)
+        self.assertIn("isn't connected", self.post("/api/push", {"week": "2026-W45"}, status=422)["error"])
+
+    def test_a_week_without_warnings_is_sent(self):
+        body, _ = self.draft()
+        self.post("/api/save", body)
+        self.connect()
+        got = self.post("/api/push", {"week": "2026-W45"})
+        self.assertGreater(got["pushed"], 5)
+        self.assertEqual([s[:2] for s in self.sent], [("PUT", "/events/bulk-delete"), ("POST", "/events/bulk")])
+
+    def test_a_week_with_warnings_is_sent_only_after_a_yes(self):
+        body, _ = self.draft()
+        option = next(o for o in self.post("/api/moves", {**body, "day": "Tue"})["options"] if o["day"] == "Wed")
+        rows = {r["day"]: r for r in option["rows"]}
+        self.post("/api/save", {**body, "days": [rows.get(r["day"], r) for r in body["days"]]})
+        self.connect()
+        got = self.post("/api/push", {"week": "2026-W45"})
+        self.assertIn("hard days in a row", " ".join(got["confirm"]))
+        self.assertEqual(self.sent, [])
+        self.assertIn("pushed", self.post("/api/push", {"week": "2026-W45", "confirmed": True}))
+
+    def test_the_key_never_reaches_the_page(self):
+        body, _ = self.draft()
+        self.post("/api/save", body)
+        self.connect()
+        for e in (icu.ApiError(f"refused {KEY}"), icu.PlanError(KEY)):
+            self.api.side_effect = e
+            c = self.request("POST", "/api/push", json.dumps({"week": "2026-W45"}), self.headers())
+            self.assertGreaterEqual(c[0], 400)
+            self.assertNotIn(KEY.encode(), c[2])
+
+    def test_only_a_saved_week_can_be_named(self):
+        for week in ("../profile", "2026-W99", None, 5):
+            self.post("/api/push", {"week": week}, status=422)
+            self.post("/api/saved", {"week": week}, status=422)
+
+
+if __name__ == "__main__":
+    unittest.main()

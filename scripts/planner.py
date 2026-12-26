@@ -426,9 +426,15 @@ def load_profile():
 
 
 def load_records():
-    """Every Week Record in ATHLETE_DIR/weeks, oldest first."""
-    return sorted((read_record(p) for p in (icu.athlete_dir() / "weeks").glob("*.md")),
-                  key=lambda r: r["start"])
+    """Every Week Record in ATHLETE_DIR/weeks, oldest first. A PlanError names the file it's in."""
+    def read(path):
+        try:
+            return read_record(path)
+        except KeyError as e:
+            raise icu.PlanError(f"{path.name}: no {e} in the frontmatter") from None
+        except (icu.PlanError, ValueError) as e:
+            raise icu.PlanError(f"{path.name}: {e}") from None
+    return sorted((read(p) for p in (icu.athlete_dir() / "weeks").glob("*.md")), key=lambda r: r["start"])
 
 
 def parse_cell(text):
