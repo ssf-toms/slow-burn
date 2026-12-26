@@ -624,6 +624,17 @@ class Saving(Planning):
         self.assertEqual((self.dir / "profile.md").read_text(encoding="utf-8"),
                          example_profile().replace("ftp: 230", "ftp: 245"))
 
+    def test_a_number_that_cannot_go_in_the_profile_is_only_told(self):
+        self.last.write_text(self.last.read_text(encoding="utf-8").replace(
+            "| Quality        | th-2             |", "| Test | ftp-ramp-test |"), encoding="utf-8")
+        body = self.said(done={"Tue": {"mark": "done"}})
+        body["answers"]["ftp"] = "245"
+        days = [d["row"] for d in self.post("/api/draft", body)["days"]]
+        with mock.patch.object(solo.solo_profile, "save", side_effect=OSError("disk full")):
+            got = self.post("/api/save", {**body, "days": days})
+        self.assertEqual(got["note"], "The week is saved, but the new number isn't in your profile: disk full.")
+        self.assertTrue(self.path.exists())
+
     def test_a_number_without_a_test_is_ignored(self):
         body, _ = self.draft()
         body["answers"]["ftp"] = "300"

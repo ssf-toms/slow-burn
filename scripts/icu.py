@@ -740,7 +740,8 @@ def build_events(fm, days, bank, profile):
     errors as plain strings."""
     week, level = fm["week"], fm["level"]
     bank = {**bank, **other_workouts(profile)}
-    places(profile), avoided(profile, bank)  # a mistake in these is reported whatever the week holds
+    places(profile)  # a mistake here or in `avoid` is reported whatever the week holds
+    avoided(profile, bank)
 
     def description(w):
         out = w["prose"]

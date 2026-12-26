@@ -15,6 +15,7 @@ import re
 
 import icu
 import planner
+import solo_profile
 import solo_week
 from solo_week import DAY_NAMES, NUMBERS, listed
 
@@ -665,33 +666,17 @@ def reasoning(c, plan, changed):
 def save_numbers(changed):
     """Put new numbers in the profile. Returns why that didn't fully work, or None. The week is
     saved by then, so a problem here is only told."""
-    path = icu.athlete_dir() / "profile.md"
+    said = {"ftp": "FTP", "threshold_run_pace": "threshold run pace"}
     try:
-        version = planner.file_version(path)
-        text = old = planner.read_version(path, version)
-        for field, value in changed.items():
-            text = set_field(text, field, value)
-
-        def check(temp):
-            was, new = icu.split_frontmatter(old.replace("\r\n", "\n")), icu.split_frontmatter(temp.read_text(encoding="utf-8"))
-            if new != ({**was[0], **changed}, was[1]):
-                raise icu.PlanError("the profile wouldn't read back the same")
-        with planner.SAVING:
-            planner.write_all([(path, version, text, check)])
-            said = {"ftp": "FTP", "threshold_run_pace": "threshold run pace"}
-            return planner.saved([path], "Setup: " + ", ".join(f"{said[k]} {v}" for k, v in changed.items()))["note"]
+        was = solo_profile.open_profile()
+        return solo_profile.save(was["version"], solo_profile.edited(was["text"], changed),
+                                 dict(was["fields"], **changed, templates=was["templates"]),
+                                 "Setup: " + ", ".join(f"{said[k]} {v}" for k, v in changed.items()))
+    except solo_profile.ProfileChanged:
+        why = "it was changed somewhere else just now."
     except (icu.PlanError, OSError) as e:
-        return f"The week is saved, but the new number isn't in your profile: {e}."
-
-
-def set_field(text, field, value):
-    """The profile's text with one top-level field changed, or added at the end of its frontmatter."""
-    value = f'"{value}"' if ":" in value else value
-    head = re.match(r"---\r?\n.*?(?=^---)", text, re.S | re.M)
-    if not head:
-        raise icu.PlanError("the profile has no frontmatter")
-    new, n = re.subn(rf"^{field}:[^\r\n]*", lambda m: f"{field}: {value}", head[0], flags=re.M)
-    return (new if n else f"{head[0]}{field}: {value}{planner.newline(text)}") + text[head.end():]
+        why = f"{e}."
+    return f"The week is saved, but the new number isn't in your profile: {why}"
 
 
 def record(body):
