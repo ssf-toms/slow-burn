@@ -161,7 +161,7 @@ class Checkin:
             raise icu.PlanError(f"First choose where your hard {listed(f'{s}s' for s in e.sports)} should start.") from None
         if self.last and not self.reviewed:
             state = planner.next_state(self.counted(), state, self.bank)
-        if self.drop and self.weeks_without():
+        if self.drop and self.weeks_without():  # picking rule 2, after weeks without a Record
             state = {s: dict(here, failed={}, steps={
                 l: planner.moved(self.bank, l, step, -1) for l, step in here["steps"].items()})
                 for s, here in state.items()}

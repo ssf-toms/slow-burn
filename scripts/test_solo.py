@@ -584,7 +584,10 @@ class Saving(Planning):
         self.assertNotIn("ss-5", planner.read_record(self.last)["next"][0])
 
     def test_after_weeks_without_a_plan_the_steps_can_drop(self):
+        body, view = self.draft(ladders="drop")  # no week was left out, so there's nothing to choose
+        self.assertEqual(view["days"][1]["row"]["workouts"], ["vo2-2"])
         self.today = dt.date(2026, 11, 22)
+        self.assertEqual(self.draft()[1]["days"][1]["row"]["workouts"], ["vo2-2"])  # it's optional
         body, view = self.draft(ladders="drop")
         self.assertEqual(view["days"][1]["row"]["workouts"], ["vo2-1"])
         self.post("/api/save", body)

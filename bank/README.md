@@ -218,6 +218,7 @@ The Core `pt` Workout (`kind: pt`, `sport: pt`) is retired too, with the `pt` ti
    - After a Light week: stay on the same step.
    - After a retest (the FTP test for ride, the run test for run): drop one step on every Ladder of that sport, because the targets just got harder. Setting a new number by hand, without a test, leaves the Ladders alone.
    - Top step completed at 7/10 or below: hold there.
+   - After one or more weeks without a Week Record: the athlete may choose to drop one step on every Ladder, to ease back in. It's optional: ask, and otherwise stay on the same steps. Failed attempts from before a drop don't count any more.
 3. **Starting steps:** set by `experience`, on every Ladder of each Primary sport that has Ladders: `new` starts at step 1, `some` at step 2 (ss-2, th-2, vo2-2 for ride; run-tempo-2, run-th-2, run-vo2-2 for run), and `experienced` at step 3. This applies to run as it does to ride. If the starting step feels too hard, drop a step using rule 2.
 4. **Dose by Level:** the Level picks each Workout's Dose. Endurance ride length is the first case of Dose. Each Level sets a range, not a fixed length, so vary the lengths within it, week to week and by how the athlete feels:
    - Light: 50–60′ rides.
