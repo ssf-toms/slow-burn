@@ -761,7 +761,8 @@ class Week:
         return bool(self.usable(place, activity, form.get(activity, "endurance"))[0])
 
     def least_used(self, workouts):
-        """Least planned this week, then least recently used, then Bank order (spec decision 20)."""
+        """Least planned this week, then least recently used, then Bank order. No
+        chance in it, so the same inputs give the same week and a reload shows the same draft."""
         count = Counter(i for d in self.days for i in icu.row_ids(d))
         return sorted(workouts, key=lambda w: (count[w["id"]], self.used.get(w["id"], dt.date.min),
                                                self.order[w["id"]]))

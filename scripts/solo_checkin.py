@@ -23,7 +23,8 @@ SPORT_NOUNS = {"ride": "A ride", "run": "A run", "swim": "A swim"}
 RIDE_DONE = 0.8  # of the planned minutes: a shorter ride is left for the person to judge
 FTP_RANGE = (50, 600)
 FITNESS = ("ctl", "atl", "rampRate")  # what the Load Warnings read of a day on intervals.icu
-# Why a save wasn't committed, when that's how it should be: without git it only saves (spec decision 11).
+# Why a save wasn't committed, when that's how it should be: git is optional (README.md),
+# and without it a save only saves.
 NO_HISTORY = re.compile(r"(isn't a git repo|git isn't installed)\.$")
 
 
