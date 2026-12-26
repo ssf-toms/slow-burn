@@ -1388,6 +1388,13 @@ class UsageTest(unittest.TestCase):
         self.assertEqual(cm.exception.code, icu.__doc__)
 
 
+class OtherActivities(unittest.TestCase):
+    def test_a_badly_written_other_list_is_explained(self):
+        for other in (["pilates"], "pilates", [{"id": "pilates", "name": "Pilates"}]):
+            with self.subTest(other=other), self.assertRaisesRegex(icu.ProfileError, "`other`"):
+                icu.other_workouts({"other": other})
+
+
 if __name__ == "__main__":
     unittest.main()
 

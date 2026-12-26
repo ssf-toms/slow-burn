@@ -409,10 +409,15 @@ def ext(week, suffix):
 
 def other_workouts(profile):
     """The profile's `other` activities as note Workouts, keyed `other:<id>`."""
+    others = profile.get("other") or []
+    if not isinstance(others, list) or not all(
+            isinstance(o, dict) and {"id", "name", "minutes"} <= set(o) for o in others):
+        raise ProfileError("each `other` activity needs an id, name and minutes, like "
+                           "`- {id: pilates, name: Pilates, minutes: 45, counts_as: training}`")
     return {OTHER + o["id"]: dict(id=OTHER + o["id"], name=o["name"], sport="other",
                                   delivery="note", equipment=[],
                                   prose=f"{o['name']}, {o['minutes']} min.")
-            for o in profile.get("other") or []}
+            for o in others}
 
 
 def needed_equipment(w):
