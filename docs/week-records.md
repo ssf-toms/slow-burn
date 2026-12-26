@@ -47,7 +47,6 @@ Why this Level, what life looks like this week, any Load Warning and how it was 
 ## Next
 
 - Ladders: ride: ss-2 · th-3 · vo2-2 · Tue → vo2max
-- Last FTP test: 2026-10-20
 ```
 
 ## Fields
@@ -78,11 +77,12 @@ Why this Level, what life looks like this week, any Load Warning and how it was 
 
 **Next.** The state carried into the following Check-in:
 - the current step on each Ladder, grouped by sport (`ride: ss-2 · th-3 · vo2-2`), after applying the climb rules in `bank/README.md`;
-- which Ladder the rotating Quality slot uses next (the first Quality day for the maintainer: `Tue → vo2max`);
-- the date of the last FTP test, when ride is Primary, and of the last run test, when run is Primary.
+- which Ladder the rotating Quality slot uses next (the first Quality day for the maintainer: `Tue → vo2max`).
+
+Older Records also carry a "Last FTP test" or "Last run test" line. It isn't needed any more, because tests happen only when the athlete asks: ignore it, and don't copy it forward.
 
 **Profile changes.** When the Athlete Profile changes (new Equipment, a Sport Tier moved, regenerated Week Templates), say so in that week's Reasoning, so the Records explain why the plan's shape changed.
 
 **Older Records.** Records written before the Athlete Profile existed stay as they are. So do Records naming the retired strength IDs (`str-a`, `addon-core`, …) or the retired Core PT Workout: they're history, not pushed again, and `bank/README.md` maps each to its replacement. A Monday row such as `Recovery | pt, str-a` stays as written, and the Load Warning rules only read `level`.
 
-Before the first Record exists, start from the starting steps in `bank/README.md` (set by `experience` in the Athlete Profile; `some` gives ss-2, th-2, vo2-2), the rotating Quality slot on its first Ladder (threshold for the maintainer), and last FTP test unknown (asked at the first Check-in).
+Before the first Record exists, start from the starting steps in `bank/README.md` (set by `experience` in the Athlete Profile; `some` gives ss-2, th-2, vo2-2) and the rotating Quality slot on its first Ladder (threshold for the maintainer).

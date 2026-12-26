@@ -24,7 +24,7 @@ The client is `scripts/icu.py`. Run it from the repo root as `python3 scripts/ic
 2. **Target week:** the coming Mon–Sun. If today is Monday and the current week has no Week Record, plan the current week instead.
 3. **Last week:** the most recent Week Record in `athlete/weeks/`. Also read the headers of the two before it.
 4. **Ride data**, only if ride is tiered: run `python3 scripts/icu.py rides <last Mon> <last Sun>` and `python3 scripts/icu.py fitness <today − 14> <today>`.
-5. **No Week Record yet?** Use the starting state at the end of `docs/week-records.md`. If ride is Primary, ask for the date of the last FTP test, and if run is Primary, of the last run test. Skip step 2.
+5. **No Week Record yet?** Use the starting state at the end of `docs/week-records.md`. Skip step 2.
 
 **Done when** you hold the profile and its templates, last week's Plan and Next block (or the starting state), and the Levels of the last three weeks; plus, if ride is tiered, last week's rides and the latest fitness, fatigue, form and ramp numbers.
 
@@ -41,7 +41,7 @@ The client is `scripts/icu.py`. Run it from the repo root as `python3 scripts/ic
    - the Review section;
    - the Next block, applying the climbing rules from `bank/README.md` to each Quality Session's effort.
 
-**Done when** every row of last week's Plan has a `Done` value, and the Next block holds every line `docs/week-records.md` requires for this profile: each Ladder's step and the rotating slot's next Ladder (if any Primary sport has Ladders), and the last FTP test date (if ride is Primary).
+**Done when** every row of last week's Plan has a `Done` value, and the Next block holds every line `docs/week-records.md` requires for this profile: each Ladder's step and the rotating slot's next Ladder (if any Primary sport has Ladders).
 
 ## 3. Shape the coming week
 
@@ -57,7 +57,7 @@ The client is `scripts/icu.py`. Run it from the repo root as `python3 scripts/ic
 2. Fill each cell with Bank Workouts the profile allows, following the picking rules in `bank/README.md` from the Next block. Pick each Dose by Level. In every cell, resolve each ` or ` choice, and name the Alternative on Endurance Sessions only if `alternatives: on`.
    - **Strength** (if tiered): compose each Strength Session and Add-on from Exercises with picking rule 6: aim for 5–6 Exercises a Session and 2–3 an Add-on (`push-week` only rejects clear mistakes, outside 3–8 and 2–4), the week's strength together covering squat, hinge, push, pull, carry and core (a lone Session is full-body), preferring Exercises not in last week's Plan. Write the Exercise IDs in the cell, in order; rounds come from the Level.
    - **Mobility** (if tiered): fill each Mobility Session with picking rule 9: a whole `kind: mobility` Workout, 6–8 mobility Exercises, or a Workout plus 2–3 Exercises. Vary the mix across the week, following any preference in the profile's Notes, and prefer mobility Exercises not in last week's Plan.
-3. **Gaps:** a slot a Personal Workout or Exercise fills is not a gap, even if the profile's Notes still list it: say so, so Setup's Notes can drop it. A cell the Workout Bank, Core and Personal, can't fill (a sport with no Workouts, missing Equipment, no FTP test without a smart trainer) stays in the plan as a flagged row. Ask the user what to do instead ("swim slot: no pool in the profile → walk or rest?"), and fill it only with a Bank Workout, a Recovery row, or a new Personal file added through `/add-workout` first.
+3. **Gaps:** a slot a Personal Workout or Exercise fills is not a gap, even if the profile's Notes still list it: say so, so Setup's Notes can drop it. A cell the Workout Bank, Core and Personal, can't fill (a sport with no Workouts, missing Equipment) stays in the plan as a flagged row. Ask the user what to do instead ("swim slot: no pool in the profile → walk or rest?"), and fill it only with a Bank Workout, a Recovery row, or a new Personal file added through `/add-workout` first.
 4. Fit the plan around the constraints from step 3, following the Adjustment rules.
 5. Show it as the Plan table, adding each Workout's name and minutes for readability, with each gap marked. For each Strength Session, Add-on and composed Mobility Session, list the chosen Exercises by name with their reps or hold and pattern, and the rounds, so the athlete can swap any they dislike.
 6. Iterate until the user approves.
@@ -69,7 +69,7 @@ The client is `scripts/icu.py`. Run it from the repo root as `python3 scripts/ic
 - no Endurance Workout appears twice in the week;
 - ride lengths are within the Level's range, and an Extension, if any, is on one Quality ride in a Push week (picking rule 4);
 - strength follows picking rule 6 (if tiered): sizes, all six patterns across the week (across two or three weeks when the week's only strength is Add-ons), no Exercise twice in a row, and mostly different Exercises from last week;
-- the FTP test (`ftp-ramp-test`, or the athlete's Personal ride test) is placed if it's due (if ride is Primary), and the run test if it's due (if run is Primary).
+- a test (`ftp-ramp-test`, `run-test-20` or a Personal one) is in the plan only if the athlete asked for it. Never bring one up yourself (picking rule 7).
 
 ## 5. Publish
 

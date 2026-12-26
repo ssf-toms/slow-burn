@@ -27,7 +27,7 @@ A named spot where the athlete trains (home, gym), with its own Equipment, liste
 _Avoid_: Location, venue, site
 
 **Setup**:
-The one-time conversation that builds the Athlete Profile, approves the Week Templates, and connects intervals.icu. It can be run again to change the profile.
+The one-time step that builds the Athlete Profile, approves the Week Templates and, if the athlete wants it, connects intervals.icu. It can be run again to change the profile. It's either guided (with Claude) or solo (on your own).
 _Avoid_: Onboarding, wizard, install
 
 ### Workouts
@@ -103,7 +103,7 @@ A short (~15 min) block of Exercises done straight after an Endurance Session or
 _Avoid_: Finisher, extra
 
 **Test Session**:
-A day built around a fitness test that resets a Primary sport's targets: the FTP test followed by an easy spin for ride, or a time trial that sets threshold pace for run.
+A day built around a fitness test that resets a Primary sport's targets: the FTP test followed by an easy spin for ride, or a time trial that sets threshold pace for run. It's always the athlete's idea: one is planned only when they ask for it.
 _Avoid_: Test day, benchmark
 
 **Mobility Session**:
@@ -133,11 +133,11 @@ How hard a Week Plan is meant to be, chosen at the Check-in. A Level sets two th
 _Avoid_: Intensity, difficulty, load
 
 **Check-in**:
-The weekly conversation in which last week is reviewed and the next Week Plan, with its Week Level, is agreed.
-_Avoid_: Planning session, review
+The weekly review of last week and agreement of the next Week Plan, with its Week Level. It's either guided (with Claude) or solo (on your own); both produce the same Week Record, so weeks of either kind can follow each other.
+_Avoid_: Planning session, review, manual check-in
 
 **Adjustment**:
-A mid-week reshuffle of the remaining Sessions of the current Week Plan when life intervenes.
+A mid-week reshuffle of the remaining Sessions of the current Week Plan when life intervenes, guided or solo like the Check-in.
 _Avoid_: Reschedule, replan
 
 **Week Record**:

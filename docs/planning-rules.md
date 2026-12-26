@@ -15,7 +15,7 @@ Apply these rules in order:
 5. **Fixed days:** the days in `availability.fixed` are placed first, before any other rule fills the week, each at its `@<place>` if it names one (`Wed: strength @gym` becomes `Strength: strength @gym` on Wednesday at every Level). Then mark ` @<place>` on any other day that needs Equipment only a non-default Place has (a swim at the gym's pool). Days at the default Place carry no mark.
 6. **Dose:** the template sets the Session kind, and the Level sets each Workout's Dose. The Endurance ride length is the first case of this: a range for each Level (50–60′ in Light, 60–75′ in Normal with at most one 75′ ride, 60–75′ in Push with at least one), plus an optional Extension of one Push Quality ride (picking rule 4 in `bank/README.md`).
 7. **Conditional parts:**
-   - The FTP test is planned only if ride is Primary, and the run test only if run is Primary.
+   - Tests are optional: one is planned only when the athlete asks for it, and never suggested (picking rule 7 in `bank/README.md`). The FTP test needs ride to be Primary, and the run test needs run to be Primary.
    - Setup asks for `experience` only if ride or run is Primary, and for `threshold_run_pace` only if run is Primary.
    - Load Warning rules 3 and 4 apply only if ride is Primary or Secondary (not Occasional). Otherwise use rules 1 and 2 plus judgement.
    - Setup asks for FTP and heart rate only if ride is tiered.
@@ -71,6 +71,7 @@ When a Week Plan changes mid-week:
 - **A missed Quality Session** is dropped. It moves only into a day that keeps the spacing above and replaces an Endurance Session.
 - **Endurance Sessions** swap freely: to their Alternative (if `alternatives: on`), or between days.
 - **Recovery Days** stay in the week. They are a Mobility Session, a walk, rest, or a recovery-type `other` activity. When a day is lost, an Endurance Session gives way first.
+- **An unavailable day** becomes rest. Its Quality Session moves onto an Endurance day if the spacing allows, and its Strength Session onto an Endurance day; otherwise they're dropped.
 - **One Session a day** still holds.
-- **No Workout to fill a Session:** if a moved or swapped Session has no Workout the profile can fill (missing Equipment, or a gap in the Bank such as no outdoor FTP test), flag it to the user. Fill it only from the Workout Bank, Core or Personal; a new Personal Workout goes through `/add-workout` first.
+- **No Workout to fill a Session:** if a moved or swapped Session has no Workout the profile can fill (missing Equipment, or a gap in the Bank), flag it to the user. Fill it only from the Workout Bank, Core or Personal; a new Personal Workout goes through `/add-workout` first.
 - **Illness:** each sick day becomes a Recovery row with an empty Workout (rest). The first day back is Endurance or a walk, never Quality. If symptoms are above the neck only (a cold) and mild, a walk is fine.

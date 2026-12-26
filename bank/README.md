@@ -204,15 +204,16 @@ The Core `pt` Workout (`kind: pt`, `sport: pt`) is retired too, with the `pt` ti
 1. **Quality pairing:** applies to each Primary sport that has Ladders (ride and run), using the Quality slots the Week Template gives it (generation rule 2 in `docs/planning-rules.md`):
    - **Two slots** (the only such sport): the first Quality day of the week alternates week to week between the **Threshold** and **VO2max** Ladders. The second is always **Sweet Spot**. In the maintainer's template that's Tuesday and Thursday.
    - **One slot** (two or three such sports): the slot rotates week to week, Sweet Spot → Threshold → VO2max.
+   - **When the rotation moves on:** only after its Session was done. A missed Session or a Light week leaves it where it was.
    - **Light week:** the one Quality slot is either Endurance or one Sweet Spot Workout a step *below* your current step.
    - **Run:** run Tempo plays Sweet Spot's role, so a run's two-slot pattern is Threshold or VO2max, then Tempo; its one-slot rotation is Tempo → Threshold → VO2max; and a Light run slot is Endurance or a Tempo step below.
 2. **Climbing:**
    - Completed at an effort of 7/10 or below: next step.
    - 8/10, or one rep cut short: repeat the same step.
-   - Two failed attempts in a row: drop a step.
+   - Two failed attempts in a row: drop a step. A failed attempt is an effort of 9/10 or more, or more than one rep cut short. A missed Session isn't an attempt: stay on the same step.
    - After a Light week: stay on the same step.
    - After a retest (the FTP test for ride, the run test for run): drop one step on every Ladder of that sport, because the targets just got harder.
-   - Top step completed at 7/10 or below: hold there and bring that sport's next test forward.
+   - Top step completed at 7/10 or below: hold there.
 3. **Starting steps:** set by `experience`, on every Ladder of each Primary sport that has Ladders: `new` starts at step 1, `some` at step 2 (ss-2, th-2, vo2-2 for ride; run-tempo-2, run-th-2, run-vo2-2 for run), and `experienced` at step 3. This applies to run as it does to ride. If the starting step feels too hard, drop a step using rule 2.
 4. **Dose by Level:** the Level picks each Workout's Dose. Endurance ride length is the first case of Dose. Each Level sets a range, not a fixed length, so vary the lengths within it, week to week and by how the athlete feels:
    - Light: 50–60′ rides.
@@ -238,7 +239,7 @@ The Core `pt` Workout (`kind: pt`, `sport: pt`) is retired too, with the `pt` ti
    - **Variety:** prefer Exercises not used last week (read last week's Plan rows), and vary between Sessions in the same week.
    - **Dose:** rounds by Level, Light 2, Normal 3, Push 4. `push-week` writes the rounds into the note, so the Plan row lists only the Exercise IDs, in order.
    - **Gap:** if no Exercise fits a pattern, cover it elsewhere in the week; if nothing in the week can, it's a gap.
-7. **Tests:** each sport's test resets its Ladder targets. When due (about 6 weeks since that sport's last test, and the previous week was Light), it replaces the week's first Quality Session of that sport. After it, drop a step on that sport's Ladders, and bring it forward when a top step is done (rule 2).
+7. **Tests:** always optional, and only when the athlete asks. Never schedule, suggest or remind them of one, and never call one due or overdue: Slow Burn works on an estimate and on effort. When they ask, the test replaces the week's first Quality Session of that sport, and afterwards that sport's Ladders drop a step (rule 2).
    - **FTP test:** only if ride is Primary. A Test row is `ftp-ramp-test, test-spin`, optionally with an Add-on, and comes to about 60–75′. Without a smart trainer the Core Bank has no FTP test: a Personal `kind: test`, `sport: ride` Workout (an outdoor 20′ test, say, added with `/add-workout`) takes its place, alone or followed by `test-spin`.
    - **Run test:** only if run is Primary. A Test row is `run-test-20` alone, about 50′. Not in the same week as the FTP test.
 8. **Walk:** for Recovery Days the template gives a walk, or as a stand-in on the day for any Session when you're too tired. Never a recovery ride.

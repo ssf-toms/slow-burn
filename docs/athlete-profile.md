@@ -68,10 +68,10 @@ Setup asks the questions in this order. "Asked" says when Setup asks for a field
 | `availability.days_per_week` | number, 3–6 | Always | The number of training days in a Push week. Normal has one fewer, Light two fewer. The rest are Recovery Days, so at most 6 (Push keeps one) and at least 3 (Light keeps one training day). |
 | `availability.fixed` | map of day → value | Always: "any day that's always the same?" Write `{}` for none | Days placed first when generating. The value is `rest` (a Recovery Day with no Workout), `recovery` (any Recovery Day), a tiered activity (`strength`, `swim`, …) or `other:<id>`, ending in ` @<place>` if the day isn't at the default Place: a weekly gym session is `Tue: strength @gym`. |
 | `easy_run_pace` | string, e.g. `"5:45–6:00/km"` | Only if `run` is tiered | Put into run Workouts in place of `{easy_run_pace}` when they're pushed. |
-| `threshold_run_pace` | string, e.g. `"4:50/km"` | Only if `run` is Primary | The pace you could race for about an hour. Run Quality Workouts write their targets as `{threshold_run_pace}` plus an offset ("+15–20 s/km"), filled in when they're pushed. Updated after each run test (`run-test-20`). If unknown, the first run Quality slot is the run test. |
+| `threshold_run_pace` | string, e.g. `"4:50/km"` | Only if `run` is Primary | The pace you could race for about an hour. Run Quality Workouts write their targets as `{threshold_run_pace}` plus an offset ("+15–20 s/km"), filled in when they're pushed. An estimate is fine. If unknown, run Quality slots are filled with Endurance runs until there's a value. Updated if the athlete chooses to take a run test (`run-test-20`). |
 | `pairings` | list, e.g. `[mobility+strength]` | Only if two or more of `mobility`, `strength` and `walk` are tiered. Write `[]` if asked and there are none | Workouts that may share one Session, joined by `+`. Nothing is ever paired with a Quality Session, and `other` activities are never paired. |
 | `alternatives` | `on` \| `off` | Only if two or more of `ride`, `run` and `swim` are tiered. Left out means `off` | Whether every Endurance Session names an Alternative in another sport. |
-| `ftp` | number (watts) | Only if `ride` is tiered | Moved out of `.env`. Updated after each FTP test. |
+| `ftp` | number (watts) | Only if `ride` is tiered | Moved out of `.env`. An estimate is fine, and it can stay as it is for as long as the athlete likes. Updated when they give a new number. |
 | `lthr`, `max_hr` | numbers (bpm) | Only if `ride` is tiered | Lactate-threshold and maximum heart rate, for intervals.icu zones. |
 | `setup` | map | Never: Setup writes it | The intervals.icu steps that are already done, so a re-run can skip them: `sync_verified` (a test ride reached the trainer app) and `strava_connected`, each `yes` or `no`. Replaces `SYNC_VERIFIED` and `STRAVA_CONNECTED` in `.env`. |
 
@@ -96,7 +96,7 @@ Optional parts, in this order:
 - **Add-on:** ` + Add-on` at the end of an Endurance cell, only if `strength` is tiered.
 - **Place:** ` @<place>` at the very end, if the day isn't at the default Place (`Strength: strength @gym`, `Endurance: swim @gym`). It names a Place in `places` and applies to the whole cell.
 
-The template doesn't name Workouts or Ladders. The Check-in picks them with the rules in `bank/README.md`, and the Level picks each Workout's Dose. The FTP test isn't in the template either: when it's due, it replaces a Quality slot.
+The template doesn't name Workouts or Ladders. The Check-in picks them with the rules in `bank/README.md`, and the Level picks each Workout's Dose. Tests aren't in the template either: if the athlete asks for one, it replaces a Quality slot.
 
 ## Notes
 
