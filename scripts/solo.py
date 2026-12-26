@@ -27,9 +27,10 @@ from pathlib import Path
 import icu
 import planner
 import solo_adjust
+import solo_calendar
 import solo_checkin
 
-MODULES = (solo_checkin, solo_adjust)
+MODULES = (solo_checkin, solo_adjust, solo_calendar)
 HOST = "127.0.0.1"
 PORT = 8765
 PAGE = Path(__file__).resolve().parent / "solo"

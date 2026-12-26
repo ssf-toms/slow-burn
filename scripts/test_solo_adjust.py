@@ -83,6 +83,17 @@ class Opening(Adjusting):
                          ("2026-W45", False, "2026-W44"))
 
 
+    def test_a_workout_the_bank_no_longer_has_does_not_stop_the_page(self):
+        text = self.last.read_text(encoding="utf-8")
+        self.last.write_text(text.replace("run-tempo-2 ", "retired-one "), encoding="utf-8")
+        body, view = self.open()
+        self.assertTrue(any(w["error"] and "Thu" in w["days"] for w in view["warnings"]))
+        self.post("/api/adjust/swaps", {**body, "day": "Thu"})
+        self.post("/api/adjust/moves", {**body, "day": "Thu"})
+        self.post("/api/adjust/save", self.rested(body, view, "Thu"))
+        self.assertEqual(self.plan()["Thu"]["workouts"], [])
+
+
 class Changing(Adjusting):
     def test_a_session_moves_only_to_days_that_can_still_change(self):
         body, _ = self.open()

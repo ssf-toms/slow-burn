@@ -46,7 +46,9 @@ class Adjustment:
 
     def rows(self, rows):
         """The page's rows. DayPassed when one differs that can't change any more."""
-        days = solo_week.read_rows(rows, self.record["start"], self.bank, self.profile)
+        # An ID the Bank has lost since doesn't stop the page: the week then has an error to show.
+        known = {**self.bank, **{i: None for d in self.old for i in icu.row_ids(d) if i not in self.bank}}
+        days = solo_week.read_rows(rows, self.record["start"], known, self.profile)
         for i, (was, new) in enumerate(zip(self.old, days)):
             new["done"] = was["done"]  # the page isn't asked for it
             if not self.can_change(was):
@@ -238,7 +240,9 @@ def swaps(body, today):
     a = Adjustment(body, today)
     old = a.day(body)
     records = [r for r in planner.load_records() if r["start"] < a.record["start"]]
-    options = planner.swaps(a.plan, old["day"], a.profile, icu.load_bank(),
+    old = dict(old, workouts=[i for i in old["workouts"] if i in a.bank], addon=[i for i in old["addon"] if i in a.bank])
+    plan = dict(a.plan, days=[old if d["day"] == old["day"] else d for d in a.plan["days"]])
+    options = planner.swaps(plan, old["day"], a.profile, icu.load_bank(),
                             planner.read_state(records, a.profile, a.bank), records)
     out = []
     for o in options:
