@@ -93,6 +93,11 @@ class Opening(Adjusting):
         self.post("/api/adjust/save", self.rested(body, view, "Thu"))
         self.assertEqual(self.plan()["Thu"]["workouts"], [])
 
+    def test_a_workout_the_bank_no_longer_has_is_named_in_plain_words(self):
+        text = self.last.read_text(encoding="utf-8")
+        self.last.write_text(text.replace("run-easy-strides", "run-easy-gone"), encoding="utf-8")
+        self.assertIn("Sunday: “run-easy-gone” isn't in the Workout Bank any more.", self.texts(self.open()[1]))
+
 
 class Changing(Adjusting):
     def test_a_session_moves_only_to_days_that_can_still_change(self):

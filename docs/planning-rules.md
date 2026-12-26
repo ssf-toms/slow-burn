@@ -1,6 +1,8 @@
 # Planning rules
 
-The rules for shaping a Week Plan, shared by Setup and the Check-in and Adjustment skills. Terms follow `GLOSSARY.md`. The rules for choosing which Workout goes in each slot (Ladders, rotation, FTP test) live in `bank/README.md`. The Athlete Profile format, including the template cell syntax, is in `docs/athlete-profile.md`.
+**These rules are also in code,** so that solo planning follows them too: `scripts/planner.py` drafts by them, `scripts/icu.py` checks a week against them, and `scripts/solo_templates.py` checks Week Templates. This page defines the rules. Change it and the code in the same commit (ADR 0006).
+
+The rules for shaping a Week Plan, shared by Setup, the Check-in and the Adjustment, guided or solo. Terms follow `GLOSSARY.md`. The rules for choosing which Workout goes in each slot (Ladders, rotation, FTP test) live in `bank/README.md`. The Athlete Profile format, including the template cell syntax, is in `docs/athlete-profile.md`.
 
 ## Generating Week Templates
 

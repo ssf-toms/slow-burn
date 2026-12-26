@@ -1,6 +1,6 @@
 # Week Records
 
-One file per week, `athlete/weeks/<ISO week>.md` (e.g. `2026-W44.md`), covering Monday to Sunday. The Check-in writes it for the coming week. The Review section is filled in at the following Check-in. Adjustments are appended as they happen. Terms follow `GLOSSARY.md`.
+One file per week, `athlete/weeks/<ISO week>.md` (e.g. `2026-W44.md`), covering Monday to Sunday. The Check-in writes it for the coming week, whether that's the `/checkin` skill or the solo page (`scripts/solo.py`). Both read and write this same format, so you can switch between them from week to week. The Review section is filled in at the following Check-in. Adjustments are appended as they happen. Terms follow `GLOSSARY.md`.
 
 `athlete/` is ignored by the main repo and is its own git repo, so your Week Records stay private. It holds your Athlete Profile (`athlete/profile.md`, see `docs/athlete-profile.md`) and the Week Records in `athlete/weeks/`. `examples/2026-W44.md` shows a completed Record, for the triathlete in `examples/profile.md`.
 
@@ -19,15 +19,15 @@ ftp: 240
 
 ## Plan
 
-| Day | Date  | Session   | Workout                                                        | Add-on                 | Done  |
-|-----|-------|-----------|----------------------------------------------------------------|------------------------|-------|
-| Mon | 10-26 | Strength  | physio, kb-goblet-squat, kb-swing, push-up, band-row, dead-bug |                        |       |
-| Tue | 10-27 | Quality   | th-2                                                           |                        |       |
-| Wed | 10-28 | Endurance | end-ride-60                                                    | kb-suitcase-carry, bird-dog |  |
-| Thu | 10-29 | Quality   | ss-2                                                           |                        |       |
-| Fri | 10-30 | Recovery  | cat-cow, hip-90-90, open-book, couch-stretch, wall-slide, calf-stretch |        |       |
-| Sat | 10-31 | Endurance | end-ride-60-steps                                              |                        |       |
-| Sun | 11-01 | Endurance | end-ride-60-rolling                                            |                        |       |
+| Day | Date  | Session   | Workout                                                                | Add-on                      | Done |
+|-----|-------|-----------|------------------------------------------------------------------------|-----------------------------|------|
+| Mon | 10-26 | Strength  | physio, kb-goblet-squat, kb-swing, kb-floor-press, kb-row, dead-bug    |                             |      |
+| Tue | 10-27 | Quality   | th-2                                                                   |                             |      |
+| Wed | 10-28 | Endurance | end-ride-60                                                            | kb-suitcase-carry, bird-dog |      |
+| Thu | 10-29 | Quality   | ss-2                                                                   |                             |      |
+| Fri | 10-30 | Recovery  | cat-cow, hip-90-90, open-book, couch-stretch, wall-slide, calf-stretch |                             |      |
+| Sat | 10-31 | Endurance | end-ride-60-steps                                                      |                             |      |
+| Sun | 11-01 | Endurance | end-ride-60-rolling                                                    |                             |      |
 
 ## Reasoning
 
@@ -59,7 +59,7 @@ Why this Level, what life looks like this week, any Load Warning and how it was 
 
 **Plan table.** The client script parses this table, so keep the columns in this order.
 - `Session`: `Recovery` | `Quality` | `Endurance` | `Strength` | `Other` | `Test`. `Strength` and `Other` come from the Week Template's cells of those kinds (`docs/athlete-profile.md`). It ends in ` @<place>` when the day isn't at the default Place (`Strength @gym`), copied from the template cell. The Equipment checks and whether a ride is pushed as indoor use that Place; an unknown Place is an error.
-- `Workout`: one or more Bank IDs separated by commas, in the order done (`physio, kb-goblet-squat, kb-swing, push-up, band-row, dead-bug`). Consecutive Exercise IDs form one composed block, pushed as one note "Strength (N rounds)" with the rounds from `level` (picking rule 6 in `bank/README.md`), or "Mobility (2 rounds)" for `mobility` Exercises (picking rule 9). Mobility and strength Exercises are always separate blocks. So a Workout and a composed block can be paired (`physio, …` above is the athlete's Personal mobility Workout, `athlete/bank/workouts/physio.md`, then strength), and a mobility Workout followed by 2–3 mobility Exercises is one Mobility Session. In a Push week, one Quality ride may carry an Extension, `+<minutes>` after its ID (`th-2 +15`): 10–15 extra minutes at Endurance before the cooldown (picking rule 4 in `bank/README.md`). Leave it empty on a `Recovery` row for a full rest day, such as illness. In a partial week (a Week Record started mid-week), leave both `Session` and `Workout` empty on the unplanned days.
+- `Workout`: one or more Bank IDs separated by commas, in the order done (`physio, kb-goblet-squat, kb-swing, kb-floor-press, kb-row, dead-bug`). Consecutive Exercise IDs form one composed block, pushed as one note "Strength (N rounds)" with the rounds from `level` (picking rule 6 in `bank/README.md`), or "Mobility (2 rounds)" for `mobility` Exercises (picking rule 9). Mobility and strength Exercises are always separate blocks. So a Workout and a composed block can be paired (`physio, …` above is the athlete's Personal mobility Workout, `athlete/bank/workouts/physio.md`, then strength), and a mobility Workout followed by 2–3 mobility Exercises is one Mobility Session. In a Push week, one Quality ride may carry an Extension, `+<minutes>` after its ID (`th-2 +15`): 10–15 extra minutes at Endurance before the cooldown (picking rule 4 in `bank/README.md`). Leave it empty on a `Recovery` row for a full rest day, such as illness. In a partial week (a Week Record started mid-week), leave both `Session` and `Workout` empty on the unplanned days.
 - `Add-on`: empty, or the IDs of 2–4 Exercises separated by commas (`kb-suitcase-carry, bird-dog`), pushed as one note "Add-on (N rounds)". Only allowed on Endurance and Test rows.
 - `Done`, filled at the Review:
   - `✓` done
@@ -69,16 +69,16 @@ Why this Level, what life looks like this week, any Load Warning and how it was 
   - `✗` missed
   - `↔ run` an Endurance Session swapped for its Alternative, naming the sport (`↔ run`, `↔ swim`, `↔ ride`)
 
-**Adjustments.** One dated line per change. The Plan table is edited to match, so it always shows the current plan, and this list records every change.
+**Adjustments.** One dated line per change. The Plan table is edited to match, so it always shows the current plan, and this list records every change. When a day becomes rest because of illness, end its line with `→ rest (ill)`: the solo page reads it, so it can warn when the first day back is a hard one.
 
 **Review.** Filled at the next Check-in:
-- rides come from intervals.icu (completion and time);
+- rides come from intervals.icu (completion and time), or are what you report when it isn't connected;
 - runs, swims, strength, mobility and walks are what you report;
 - the effort for each Quality Session, and any reps cut short, are asked for then.
 
 **Next.** The state carried into the following Check-in:
 - the current step on each Ladder, grouped by sport (`ride: ss-2 · th-3 · vo2-2`), after applying the climb rules in `bank/README.md`;
-- which Ladder the rotating Quality slot uses next (the first Quality day for the maintainer: `Tue → vo2max`).
+- which Ladder the rotating Quality slot uses next (the first Quality day for the maintainer: `Tue → vo2max`). It can name the sport instead of the day (`ride → vo2max`), as the solo page does. With two sports that have Ladders, name the sport.
 
 Older Records also carry a "Last FTP test" or "Last run test" line. It isn't needed any more, because tests happen only when the athlete asks: ignore it, and don't copy it forward.
 

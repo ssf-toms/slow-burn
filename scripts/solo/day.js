@@ -8,6 +8,7 @@ const heat = (percent) => `var(--${percent <= 61 ? "sage" : percent <= 76 ? "saf
 
 /** What to do on a day. `swapMove(part, move)` can add something to each move of a composed Session. */
 export function instructions(d, swapMove) {
+  if (d.look === "gap" && !d.session) return [h("p", null, "Nothing is planned for this day.")];  // a week that was started partway
   if (d.look === "gap") return [h("p", null, d.gap || "This day has a Session in your usual week, but nothing is chosen for it."), h("p", null, "It stays empty until you choose something. Slow Burn never makes a workout up: it only picks from the ", term("bank"), ".")];
   if (d.look === "rest") return [h("p", null, "Nothing to do. Rest is part of the plan.")];
   return [

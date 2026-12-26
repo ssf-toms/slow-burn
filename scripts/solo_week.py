@@ -123,6 +123,8 @@ WORDING = [(re.compile(pattern, re.S), say) for pattern, say in (
     (r"(\S+) is in the row twice", lambda name, i: f"{name(i)} is in there twice."),
     (r"(.+) is not an allowed pairing .*", lambda name, sports:
         f"Your profile doesn't put {listed(sports.split(' + '))} together on one day."),
+    (r"not in Bank: (.+)", lambda name, ids: listed(f"“{i}”" for i in ids.split(", "))
+        + (" aren't" if "," in ids else " isn't") + " in the Workout Bank any more."),
     (r"Add-on only allowed on .*", lambda name: "A Strength Add-on only goes after an easy Session."),
     (r"no (\S+) (?:Workout|Exercise) fits.*?: they need (.+)", lambda name, sport, needs:
         f"Every {sport} Slow Burn has needs something you don't have: " + listed(

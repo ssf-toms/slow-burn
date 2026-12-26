@@ -25,6 +25,7 @@ The intervals.icu API key stays with the user. It lives in `.intervals-key`, whi
    - any profile field: step 2 for those fields only, then steps 3 and 4;
    - the templates only: step 4;
    - intervals.icu, the calendar or the test ride: step 5, 6 or 7.
+   If `athlete/` isn't a git repo yet (the profile was made on the solo page), run `git init athlete`, then commit what's in it.
 2. **No profile:** create `athlete/` and run `git init athlete`.
 
 **Done when** `athlete/` is a git repo and you know which steps to run.
