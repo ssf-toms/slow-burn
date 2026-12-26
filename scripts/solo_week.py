@@ -4,6 +4,7 @@ rows the page sends back. No web code, and no rules of its own: those are in pla
   day_view(d, bank, profile, level)      one day of a Plan, ready to show or print
   week_view(plan, bank, profile, ...)    all seven, and what to think about
   problems(plan, bank, profile, ...)     the week's errors and warnings, each with its days
+  swap_options(...), move_options(...)   what a day could change to, for the page's lists
   read_rows(rows, start, bank, ...)      the page's rows as planner.py has them, checked
   words(text, bank)                      a sentence from planner.py or icu.py in plain words
 
@@ -402,6 +403,51 @@ def week_view(plan, bank, profile, away=(), ill=False):
                 level=plan["level"], levelName=plan["level"].capitalize(),
                 days=[day_view(d, bank, profile, plan["level"]) for d in plan["days"]],
                 warnings=problems(plan, bank, profile, away, ill), empty=empty_days(plan["days"]))
+
+
+# ── changing it ──────────────────────────────────────────────────────────
+# The lists to choose from, for the Check-in and the Adjustment. `new_warnings(rows)` gives the
+# page's own warnings that putting `rows` in the week would add.
+def swap_options(options, old, bank, profile, level, new_warnings, show=None):
+    """planner.swaps' options for the day `old`, as the page shows them. `show(option)` gives an
+    option's {title, summary, note} and its row; the default is for a whole Session."""
+    def session(o):
+        instead = "You chose this for the empty day." if not old["workouts"] and old["session"] != "Recovery" \
+            else f"You chose this instead of {day_title(old, bank)}."
+        return swap_view(o["label"], o["row"], old, bank, profile, level), dict(o["row"], reason=f"{instead} {o['row']['reason']}".strip())
+    out = []
+    for o in options:
+        view, row = (show or session)(o)
+        out.append(dict(view, row=row_out(row), warnings=[words(w, bank) for w in o["warnings"] + new_warnings([o["row"]])]))
+    # A test stays last (picking rule 7).
+    return sorted(out, key=lambda o: (o["row"]["session"] == "Test", bool(o["warnings"])))
+
+
+def swap_view(label, row, old, bank, profile, level):
+    view = day_view(row, bank, profile, level)
+    composed = any(icu.is_exercise(bank[i]) for i in row["workouts"])
+    note = label if composed else view["reason"]
+    if old["addon"] and not row["addon"]:
+        note = f"{note}{'' if note.endswith('.') else '.'} Leaves out the Strength Add-on."
+    title = view["title"] + (f" +{row['extend'][1]} min" if row["extend"] else "")
+    return dict(title=title, summary=view["summary"], note=note)
+
+
+def move_options(plan, day, targets, bank, profile, new_warnings):
+    """Where a day's Session could go, of the days `targets`, each with what changes places with it."""
+    out = []
+    for there in (d for d in plan["days"] if d["day"] in targets and d["day"] != day):
+        to, moved = there["day"], planner.move(plan, day, there["day"], profile, bank)
+        now = day_title(there, bank) if there["workouts"] or there["session"] == "Recovery" else "The empty day"
+        out.append(dict(day=to, title=DAY_NAMES[to], summary=f"{now} moves to {DAY_NAMES[day]}.",
+                        warnings=[words(w, bank) for w in moved["warnings"] + new_warnings(moved["rows"])],
+                        said=words(moved["note"], bank), rows=[row_out(r) for r in moved["rows"]]))
+    return out
+
+
+def with_rows(plan, rows):
+    new = {r["day"]: r for r in rows}
+    return dict(plan, days=[new.get(d["day"], d) for d in plan["days"]])
 
 
 def read_rows(rows, start, bank, profile, gone=()):

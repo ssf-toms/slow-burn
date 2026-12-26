@@ -1,6 +1,6 @@
 // One day of a week, as the server's day_view describes it (scripts/solo_week.py): its
 // instructions, and the week drawn as bars.
-import { h, hidden } from "./dom.js";
+import { h, hidden, note } from "./dom.js";
 import { term } from "./terms.js";
 
 const SHORT = { quality: "Hard", test: "Test", endurance: "Easy", strength: "Strength", mobility: "Mobility", walk: "Walk", rest: "Rest", other: "Other", gap: "Empty" };
@@ -55,6 +55,13 @@ export function burn(view, jump) {
     h("span", { class: "bar", style: { height: `${d.look === "gap" ? 38 : Math.min(65, (d.minutes / 90) * 60)}%` } }),
     h("span", { class: "lab" }, d.day), h("span", { class: "k" }, SHORT[d.look]), h("span", { class: "m" }, d.minutes ? `${d.minutes} min` : ""));
   }));
+}
+
+/** Everything to think about in the week, or nothing. */
+export function warningsNote({ warnings: ws }) {
+  return ws.length ? note("warn", h("p", null, h("b", null, `${ws.length === 1 ? "One thing" : `${ws.length} things`} to think about`)),
+    h("ul", null, ws.map((w) => h("li", null, w.text))),
+    ws.some((w) => w.error) ? null : h("p", null, "These are only warnings. You can keep the week as it is.")) : null;
 }
 
 /** A day that opens. `body` is what shows inside when it's open, `extra` what always shows. */

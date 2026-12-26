@@ -466,15 +466,10 @@ def day_of(body, plan):
     return plan["days"][icu.DAYS.index(body["day"])]
 
 
-def with_rows(plan, rows):
-    new = {r["day"]: r for r in rows}
-    return dict(plan, days=[new.get(d["day"], d) for d in plan["days"]])
-
-
 def own_new(c, plan, rows):
     """The page's own warnings that changing these rows would add."""
     now = solo_week.own_warnings(plan, c.bank, c.away, c.ill)
-    return [w for w in solo_week.own_warnings(with_rows(plan, rows), c.bank, c.away, c.ill) if w not in now]
+    return [w for w in solo_week.own_warnings(solo_week.with_rows(plan, rows), c.bank, c.away, c.ill) if w not in now]
 
 
 def swaps(body, today):
@@ -486,32 +481,9 @@ def swaps(body, today):
         raise icu.PlanError("The page asked about an Exercise that can't be read. Reload it.")
     profile = c.updated_profile()
     options = planner.swaps(plan, old["day"], profile, icu.load_bank(), c.state(), c.with_done(), exercise)
-    out = []
-    for o in options:
-        warnings = [solo_week.words(w, c.bank) for w in o["warnings"] + own_new(c, plan, [o["row"]])]
-        row = o["row"]
-        if exercise is None:
-            instead = "You chose this for the empty day." if not old["workouts"] and old["session"] != "Recovery" \
-                else f"You chose this instead of {solo_week.day_title(old, c.bank)}."
-            view = swap_view(c, o["label"], row, old, profile)
-            row = dict(row, reason=f"{instead} {row['reason']}".strip())
-        else:
-            view = exercise_view(c, row, old, exercise)
-        out.append(dict(view, warnings=warnings, row=solo_week.row_out(row), test=row["session"] == "Test"))
-    out.sort(key=lambda o: (o["test"], bool(o["warnings"])))  # a test stays last (picking rule 7)
-    if exercise is None:
-        out = first_planned(c, plan, old, profile) + out
-    return dict(options=[{k: v for k, v in o.items() if k != "test"} for o in out])
-
-
-def swap_view(c, label, row, old, profile):
-    view = solo_week.day_view(row, c.bank, profile, c.level)
-    composed = any(icu.is_exercise(c.bank[i]) for i in row["workouts"])
-    note = label if composed else view["reason"]
-    if old["addon"] and not row["addon"]:
-        note = f"{note}{'' if note.endswith('.') else '.'} Leaves out the Strength Add-on."
-    title = view["title"] + (f" +{row['extend'][1]} min" if row["extend"] else "")
-    return dict(title=title, summary=view["summary"], note=note)
+    show = None if exercise is None else lambda o: (exercise_view(c, o["row"], old, exercise), o["row"])
+    out = solo_week.swap_options(options, old, c.bank, profile, c.level, lambda rows: own_new(c, plan, rows), show)
+    return dict(options=out if show else first_planned(c, plan, old, profile) + out)
 
 
 def exercise_view(c, row, old, exercise):
@@ -532,8 +504,8 @@ def first_planned(c, plan, old, profile):
         return []
     view = solo_week.day_view(drafted, c.bank, profile, c.level)
     now = {p["text"] for p in solo_week.problems(plan, c.bank, profile, c.away, c.ill)}
-    then = solo_week.problems(with_rows(plan, [drafted]), c.bank, profile, c.away, c.ill)
-    return [dict(title=view["title"], summary=view["summary"], note="What Slow Burn first planned.", test=False,
+    then = solo_week.problems(solo_week.with_rows(plan, [drafted]), c.bank, profile, c.away, c.ill)
+    return [dict(title=view["title"], summary=view["summary"], note="What Slow Burn first planned.",
                  warnings=[p["text"] for p in then if p["text"] not in now], row=view["row"])]
 
 
@@ -541,15 +513,8 @@ def moves(body, today):
     """Where a day's Session could go, each with what changes places with it."""
     c = Checkin(body, today)
     plan = c.plan()
-    day, out = day_of(body, plan)["day"], []
-    for to in (d for d in icu.DAYS if d != day):
-        moved = planner.move(plan, day, to, c.updated_profile(), icu.load_bank())
-        there = plan["days"][icu.DAYS.index(to)]
-        now = solo_week.day_title(there, c.bank) if not solo_week.empty_days([there]) else "The empty day"
-        warnings = [solo_week.words(w, c.bank) for w in moved["warnings"] + own_new(c, plan, moved["rows"])]
-        out.append(dict(day=to, title=DAY_NAMES[to], summary=f"{now} moves to {DAY_NAMES[day]}.", warnings=warnings,
-                        said=solo_week.words(moved["note"], c.bank), rows=[solo_week.row_out(r) for r in moved["rows"]]))
-    return dict(options=out)
+    return dict(options=solo_week.move_options(plan, day_of(body, plan)["day"], icu.DAYS, c.bank, c.updated_profile(),
+                                               lambda rows: own_new(c, plan, rows)))
 
 
 # ── saving and sending ───────────────────────────────────────────────────

@@ -15,7 +15,7 @@ import re
 import icu
 import planner
 import solo_week
-from solo_checkin import part, swap_view
+from solo_checkin import part
 from solo_week import DAY_NAMES, listed
 
 MARK_WORDS = {"done": "Done", "partly": "Partly done", "missed": "Missed", "swapped": "Swapped"}
@@ -145,9 +145,8 @@ class Adjustment:
 
     def new_warnings(self, rows):
         """The own_warnings that changing these rows would add."""
-        now, new = self.own_warnings(self.plan), {r["day"]: r for r in rows}
-        then = dict(self.plan, days=[new.get(d["day"], d) for d in self.plan["days"]])
-        return [w for w in self.own_warnings(then) if w not in now]
+        now = self.own_warnings(self.plan)
+        return [w for w in self.own_warnings(solo_week.with_rows(self.plan, rows)) if w not in now]
 
     def lighter(self):
         """A sentence when the changes leave the week lighter than its Level, or None."""
@@ -256,14 +255,7 @@ def swaps(body, today):
     old = dict(old, workouts=[i for i in old["workouts"] if i in a.bank], addon=[i for i in old["addon"] if i in a.bank])
     plan = dict(a.plan, days=[old if d["day"] == old["day"] else d for d in a.plan["days"]])
     options = planner.swaps(plan, old["day"], a.profile, icu.load_bank(), a.state(records), records)
-    out = []
-    for o in options:
-        row = dict(o["row"], reason=f"You chose this instead of {solo_week.day_title(old, a.bank)}. {o['row']['reason']}".strip())
-        warnings = [solo_week.words(w, a.bank) for w in o["warnings"] + a.new_warnings([row])]
-        out.append(dict(swap_view(a, o["label"], o["row"], old, a.profile), warnings=warnings,
-                        row=solo_week.row_out(row), test=row["session"] == "Test"))
-    out.sort(key=lambda o: (o["test"], bool(o["warnings"])))  # a test stays last (picking rule 7)
-    return dict(options=same_elsewhere(a, was) + [{k: v for k, v in o.items() if k != "test"} for o in out])
+    return dict(options=same_elsewhere(a, was) + solo_week.swap_options(options, old, a.bank, a.profile, a.level, a.new_warnings))
 
 
 def same_elsewhere(a, d):
@@ -283,15 +275,8 @@ def same_elsewhere(a, d):
 def moves(body, today):
     """Where a day's Session could go, each with what changes places with it."""
     a = Adjustment(body, today)
-    day, out = a.day(body)["day"], []
-    for there in (d for d in a.plan["days"] if d["day"] != day and a.can_change(d)):
-        to = there["day"]
-        moved = planner.move(a.plan, day, to, a.profile, icu.load_bank())
-        now = solo_week.day_title(there, a.bank) if there["workouts"] or rests(there) else "The empty day"
-        out.append(dict(day=to, title=DAY_NAMES[to], summary=f"{now} moves to {DAY_NAMES[day]}.",
-                        warnings=[solo_week.words(w, a.bank) for w in moved["warnings"] + a.new_warnings(moved["rows"])],
-                        said=solo_week.words(moved["note"], a.bank), rows=[solo_week.row_out(r) for r in moved["rows"]]))
-    return dict(options=out)
+    day, can = a.day(body)["day"], [d["day"] for d in a.plan["days"] if a.can_change(d)]
+    return dict(options=solo_week.move_options(a.plan, day, can, a.bank, a.profile, a.new_warnings))
 
 
 def save(body, today):

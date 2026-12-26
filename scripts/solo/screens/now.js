@@ -1,13 +1,21 @@
 // The current week: what's left of it, and changing that (an Adjustment). Earlier days are only
 // there to read. The Check-in for next week is one button away.
 import { changeNow, changed, discardNow, fromDay, giveReason, optionsFor, saveNow, undoNow } from "../adjust.js";
-import { confirm, findAgain, openCheckin, render, run, toast } from "../app.js";
-import { burn, dayCard, instructions } from "../day.js";
+import { confirm, findAgain, openCheckin, run, toast } from "../app.js";
+import { changer } from "../change.js";
+import { burn, dayCard, instructions, warningsNote } from "../day.js";
 import { button, h, link, listed, note, pick, second, title } from "../dom.js";
-import { optionsBox } from "../options.js";
 import { S } from "../state.js";
 import { term } from "../terms.js";
 import { outputs } from "./done.js";
+
+const edit = changer({
+  at: () => S.now,
+  load: (kind, day) => optionsFor(`${kind}s`, day),
+  put: (rows) => changeNow(rows),
+  takeBack: undoNow,
+  reveal: (day) => { if (!S.now.view.days.find((d) => d.day === day).open) S.now.earlier = true; },
+});
 
 export default function now() {
   const { view } = S.now, left = view.days.filter((d) => d.open), earlier = view.days.filter((d) => !d.open);
@@ -19,12 +27,10 @@ export default function now() {
       : "There's nothing left to change in this week."),
     S.now.note && !changed() ? h("p", { class: "ok", role: "status", id: "saved", tabindex: "-1" }, S.now.note) : null,
     changed() ? note("", h("p", null, h("b", null, "Your changes aren't saved yet.")), link("Go to Save", () => document.getElementById("discard").parentElement.firstElementChild.focus())) : null,
-    burn(view, jump),
+    burn(view, edit.jump),
     view.lighter ? note("", h("p", null, h("b", null, "A lighter week. "), view.lighter)) : null,
     empty.length ? note("", h("p", null, h("b", null, `${listed(empty)} ${empty.length === 1 ? "is" : "are"} empty.`))) : null,
-    view.warnings.length ? note("warn", h("p", null, h("b", null, `${view.warnings.length === 1 ? "One thing" : `${view.warnings.length} things`} to think about`)),
-      h("ul", null, view.warnings.map((w) => h("li", null, w.text))),
-      view.warnings.some((w) => w.error) ? null : h("p", null, "These are only warnings. You can keep the week as it is.")) : null,
+    warningsNote(view),
     earlier.length ? h("details", { open: S.now.earlier, on: { toggle: (e) => { S.now.earlier = e.target.open; } } },
       h("summary", { id: "earlier" }, `Earlier days, to read (${earlier.length})`), h("ol", { class: "week" }, earlier.map(card))) : null,
     left.length ? h("ol", { class: "week" }, left.map(card)) : null,
@@ -41,7 +47,7 @@ function checkinNote(view) {
 
 function card(d) {
   return dayCard({ ...d, name: d.today ? `${d.name}, today` : d.name, dateText: d.today ? "Today" : d.dateText }, {
-    open: S.now.open === d.day, toggle: () => toggle(d.day), body: () => (d.open ? [instructions(d), actions(d)] : instructions(d)),
+    open: S.now.open === d.day, toggle: () => edit.toggle(d.day), body: () => (d.open ? [instructions(d), actions(d)] : instructions(d)),
     warnings: S.now.view.warnings.filter((w) => w.days.includes(d.day)), extra: d.askIll ? illQuestion(d) : null,
   });
 }
@@ -54,28 +60,16 @@ function illQuestion(d) {
     h("div", { class: "picks" }, pick(`ill-${d.day}`, "no", !ill, "No", () => say(false)), pick(`ill-${d.day}`, "yes", ill, "Yes", () => say(true))));
 }
 
-const boxOpen = (kind, day) => S.now.box?.kind === kind && S.now.box.day === day;
-
 function actions(d) {
-  const nothing = !d.row.workouts.length, focus = `#day-${d.day}`;
-  const opener = (kind, text) => second(text, () => openBox(kind, d.day), { id: `${kind}-${d.day}`, "aria-expanded": String(boxOpen(kind, d.day)) });
+  const nothing = !d.row.workouts.length;
   return [
     h("div", { class: "acts" },
-      nothing ? null : opener("moves", "Move it to another day"),
-      opener("swaps", nothing ? `Choose something for ${d.name}` : "Swap it"),
-      d.swapTo ? second(`Do the Alternative: ${d.swapTo.title}`, () => change([d.swapTo.row], `${d.name} is now: ${d.swapTo.title}.`, focus), { id: `alt-${d.day}` }) : null,
-      d.rest ? second("Make it a rest day", () => change([d.rest], `${d.name} is now a rest day.`, focus), { id: `rest-${d.day}` }) : null),
+      nothing ? null : edit.openButton("Move it to another day", "move", d.day),
+      edit.openButton(nothing ? `Choose something for ${d.name}` : "Swap it", "swap", d.day),
+      d.swapTo ? second(`Do the Alternative: ${d.swapTo.title}`, () => edit.change([d.swapTo.row], `${d.name} is now: ${d.swapTo.title}.`, d.day), { id: `alt-${d.day}` }) : null,
+      d.rest ? second("Make it a rest day", () => edit.change([d.rest], `${d.name} is now a rest day.`, d.day), { id: `rest-${d.day}` }) : null),
     d.swapTo ? h("p", { class: "quiet" }, "An ", term("alternative"), " is about as much effort, so nothing else has to move.") : null,
-    boxOpen("moves", d.day) ? optionsBox({
-      heading: `Move ${d.title} to`, text: "The two days change places, so nothing is lost.", options: S.now.box.options,
-      choose: (o) => { S.now.open = o.day; change(o.rows, o.said, `#day-${o.day}`); },
-      close: () => closeBox("moves", d.day), closeText: `Keep it on ${d.name}`,
-    }) : null,
-    boxOpen("swaps", d.day) ? optionsBox({
-      heading: nothing ? "What would you like to do?" : `Instead of ${d.title}`, text: "Best fit first.", options: S.now.box.options,
-      choose: (o) => change([o.row], `${d.name} is now: ${o.title}.`, focus),
-      close: () => closeBox("swaps", d.day), closeText: `Keep ${d.title}`,
-    }) : null,
+    edit.lists(d, nothing, `Keep ${d.title}`),
   ];
 }
 
@@ -100,45 +94,4 @@ function save() {
 async function discard() {
   const sure = await confirm({ heading: "Undo all your changes?", body: [h("p", null, "The week goes back to how it was last saved.")], yes: "Undo them all", no: "Keep my changes" });
   if (sure) { toast(); run(discardNow, "#main h1"); }
-}
-
-function toggle(day) {
-  toast();
-  S.now.open = S.now.open === day ? null : day;
-  S.now.box = null;
-  render(`#day-${day}`);
-}
-
-function jump(day) {
-  S.now.open = day;
-  S.now.box = null;
-  if (!S.now.view.days.find((d) => d.day === day).open) S.now.earlier = true;
-  render();
-  const el = document.getElementById(`day-${day}`);
-  el.focus({ preventScroll: true });
-  el.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
-}
-
-function openBox(kind, day) {
-  toast();
-  if (boxOpen(kind, day)) { closeBox(kind, day); return; }
-  run(async () => { S.now.box = { kind, day, options: await optionsFor(kind, day) }; }, "#box-title");
-}
-
-function closeBox(kind, day) {
-  S.now.box = null;
-  render(`#${kind}-${day}`);
-}
-
-function change(rows, said, focus) {
-  let added = 0;
-  run(async () => { added = await changeNow(rows); }, focus).then(() => {
-    if (!S.error) toast(`${said}${added ? ` This gives ${added === 1 ? "a warning" : `${added} warnings`}.` : ""}`, undo);
-  });
-}
-
-function undo() {
-  undoNow();
-  toast("Changed back.");
-  render(S.now.open ? `#day-${S.now.open}` : "#main h1");
 }
