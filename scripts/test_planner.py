@@ -125,32 +125,36 @@ class StartingState(Planner):
 
 class ReadDone(unittest.TestCase):
     def test_every_done_value(self):
-        for text, mark, effort, sport in (
-                ("✓", "done", None, None), ("✓ 6", "done", 6, None), ("✓ 10", "done", 10, None),
-                ("~", "partly", None, None), ("✗", "missed", None, None),
-                ("↔ run", "swapped", None, "run"), ("", None, None, None)):
+        for text, mark, effort, sport, cut in (
+                ("✓", "done", None, None, None), ("✓ 6", "done", 6, None, None),
+                ("✓ 10", "done", 10, None, None), ("~", "partly", None, None, None),
+                ("✗", "missed", None, None, None), ("↔ run", "swapped", None, "run", None),
+                ("", None, None, None, None),
+                ("✓ 8 (2 cut)", "done", 8, None, 2), ("~ (1 cut)", "partly", None, None, 1)):
             with self.subTest(done=text):
-                self.assertEqual(planner.read_done(text),
-                                 {"mark": mark, "effort": effort, "sport": sport})
+                done = {"mark": mark, "effort": effort, "sport": sport, "cut": cut}
+                self.assertEqual(planner.read_done(text), done)
+                self.assertEqual(planner.done_text(done), text)
+
+    def test_no_reps_cut_is_left_out(self):
+        self.assertEqual(planner.done_text({"mark": "done", "effort": 7, "cut": 0}), "✓ 7")
 
     def test_anything_else_is_an_error(self):
-        for text in ("yes", "✓ 11", "✓ 0", "↔", "↔ chess"):
+        for text in ("yes", "✓ 11", "✓ 0", "↔", "↔ chess", "✓ 8 (0 cut)", "✗ (2 cut)",
+                     "✓ (2 cut)", "✓ 8 (two cut)", "✓ 8 2 cut"):
             with self.subTest(done=text), self.assertRaisesRegex(planner.StateError, "Done"):
                 planner.read_done(text)
 
 
 class NextState(Planner):
     """Ladders go in at ss-2, th-3, vo2-2, with VO2max next in the rotating slot."""
-    def after(self, rows, state=None, level="normal", profile=RIDER, cut_short=None):
+    def after(self, rows, state=None, level="normal", profile=RIDER):
         r = record(self, rows, level=level)
-        for day, reps in (cut_short or {}).items():
-            r["days"][icu.DAYS.index(day)]["cut_short"] = reps
         return planner.next_state(r, state or self.read(RIDE_NEXT, profile), self.bank)
 
-    def step(self, done, cut_short=None, state=None, level="normal"):
+    def step(self, done, state=None, level="normal"):
         """Sweet Spot's step after ss-2 on a Thursday."""
-        s = self.after({"Thu": ("Quality", "ss-2", done)}, state, level,
-                       cut_short=None if cut_short is None else {"Thu": cut_short})
+        s = self.after({"Thu": ("Quality", "ss-2", done)}, state, level)
         return s["ride"]["steps"]["sweet-spot"]
 
     def test_the_example_week_gives_the_next_block_it_records(self):
@@ -163,24 +167,24 @@ class NextState(Planner):
 
     def test_seven_or_below_climbs(self):
         self.assertEqual(self.step("✓ 7"), 3)
-        self.assertEqual(self.step("✓ 4", cut_short=0), 3)
+        self.assertEqual(self.step("✓ 4"), 3)
 
     def test_eight_or_one_rep_cut_short_repeats(self):
         self.assertEqual(self.step("✓ 8"), 2)
-        self.assertEqual(self.step("✓ 6", cut_short=1), 2)
-        self.assertEqual(self.step("~", cut_short=1), 2)
+        self.assertEqual(self.step("✓ 6 (1 cut)"), 2)
+        self.assertEqual(self.step("~ (1 cut)"), 2)
 
     def test_partly_done_with_nothing_more_known_repeats_and_is_not_a_failure(self):
         s = self.after({"Thu": ("Quality", "ss-2", "~")})["ride"]
         self.assertEqual((s["steps"]["sweet-spot"], s["failed"]), (2, {}))
 
     def test_two_failed_attempts_in_a_row_drop_a_step(self):
-        for done, cut in (("✓ 9", None), ("✓ 7", 2), ("~", 3)):
-            with self.subTest(done=done, cut_short=cut):
-                once = self.after({"Thu": ("Quality", "ss-2", done)}, cut_short={"Thu": cut})
+        for done in ("✓ 9", "✓ 7 (2 cut)", "~ (3 cut)"):
+            with self.subTest(done=done):
+                once = self.after({"Thu": ("Quality", "ss-2", done)})
                 self.assertEqual(once["ride"]["steps"]["sweet-spot"], 2)
                 self.assertEqual(once["ride"]["failed"], {"sweet-spot": 1})
-                twice = self.after({"Thu": ("Quality", "ss-2", done)}, once, cut_short={"Thu": cut})
+                twice = self.after({"Thu": ("Quality", "ss-2", done)}, once)
                 self.assertEqual(twice["ride"]["steps"]["sweet-spot"], 1)
                 self.assertEqual(twice["ride"]["failed"], {})
 
@@ -282,6 +286,10 @@ class FailuresFromRecords(Planner):
         self.assertEqual(self.failed(("ss-2", "✓ 9", "normal"), ("ss-2", "✗", "normal"),
                                      ("ss-1", "✓ 3", "light"), ("th-3", "✓ 8", "normal")),
                          {"sweet-spot": 1})
+
+    def test_reps_cut_short_count_from_the_done_cell(self):
+        self.assertEqual(self.failed(("ss-2", "~ (2 cut)", "normal")), {"sweet-spot": 1})
+        self.assertEqual(self.failed(("ss-2", "✓ 7 (2 cut)", "normal"), ("ss-2", "✓ 7 (1 cut)", "normal")), {})
 
     def test_a_later_attempt_or_another_step_ends_the_row(self):
         self.assertEqual(self.failed(("ss-2", "✓ 9", "normal"), ("ss-2", "✓ 8", "normal")), {})

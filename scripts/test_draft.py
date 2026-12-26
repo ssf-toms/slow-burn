@@ -237,6 +237,23 @@ class Composed(Drafting):
         self.assertEqual(len(moves(first)), len(set(moves(first))))
         self.assertLessEqual({self.bank[i]["pattern"] for i in set(moves(first)) & set(moves(second))}, {"carry"})
 
+    def test_a_strength_session_uses_the_places_weights_and_varies_among_them(self):
+        def loaded(plan, day):
+            return {self.bank[i]["pattern"]: i for i in self.day(plan, day)["workouts"]
+                    if self.bank[i]["pattern"] in ("squat", "hinge", "push", "pull")}
+        first, second, third = (loaded(p, "Mon") for p in self.weeks(rider(), "normal", "normal", "normal"))
+        for week in (first, second, third):  # a third week can't be fresh for push and pull: they repeat
+            self.assertEqual(set(week), {"squat", "hinge", "push", "pull"})
+            self.assertTrue(all("kettlebell" in self.bank[i]["equipment"] for i in week.values()), week)
+        self.assertFalse(set(first.values()) & set(second.values()))
+        gym = loaded(self.draft(self.example("profile-gym.md")), "Wed")
+        self.assertFalse(any({"bodyweight", "bands"} & set(self.bank[i]["equipment"]) or
+                             self.bank[i]["equipment"] == ["pull-up-bar"] for i in gym.values()))
+
+    def test_without_weights_strength_is_bands_and_bodyweight(self):
+        plan = self.draft(rider(places={"home": ["bodyweight", "bands", "smart-trainer"]}))
+        self.assertEqual((plan["gaps"], plan["warnings"]), ([], []))
+
     def test_a_pattern_nothing_fits_is_named(self):
         profile = {**self.example("profile-gym.md"), "places": {"home": ["bands", "band-anchor"], "gym": ["bands", "band-anchor"]}}
         plan = self.draft(profile)
@@ -257,6 +274,18 @@ class Composed(Drafting):
         self.assertEqual(["pt" in self.day(plan, d)["workouts"] for d in ("Mon", "Thu", "Fri", "Sun")],
                          [True, False, True, False])
 
+    def test_a_routine_always_comes_before_strength(self):
+        personal(self, {"workouts/pt.md": PT_ROUTINE}, INDOOR_PROFILE)
+        self.bank = icu.load_bank()
+        for plan in self.weeks(rider(), "normal", "normal", "light", "push"):
+            self.assertEqual(self.day(plan, "Mon")["workouts"][0], "pt")
+        # and the Recovery Days take it into account, whichever day strength is on
+        profile = with_cells(rider(), Mon="Recovery: mobility", Fri="Strength: mobility, strength",
+                             Sun="Recovery: mobility")
+        plan = self.draft(profile)
+        self.assertEqual(["pt" in self.day(plan, d)["workouts"] for d in ("Mon", "Fri", "Sun")],
+                         [False, True, True])
+
     def test_a_choice_prefers_what_last_week_did_not_have(self):
         plans = self.weeks(rider(), "normal", "normal", "normal")
         self.assertEqual([self.sport(p, "Sun") for p in plans], ["mobility", "walk", "mobility"])
@@ -268,27 +297,86 @@ class Composed(Drafting):
         self.assertEqual([self.sport(plan, d) for d in ("Fri", "Sun")], ["walk", "mobility"])
 
 
+class AvoidedExercises(Drafting):
+    CARRIES = ["bear-crawl", "kb-rack-carry", "kb-suitcase-carry"]
+
+    def test_they_are_never_drafted_or_offered(self):
+        profile = rider(avoid=["kb-goblet-squat", "cat-cow", "push-up"])
+        state = planner.read_state([], profile, self.bank)
+        for plan in self.weeks(profile, "normal", "light", "push", "normal"):
+            rows = [d for d in plan["days"]]
+            for d in plan["days"]:
+                rows += [o["row"] for o in planner.swaps(plan, d["day"], profile, self.bank, state, [])]
+                for i in filter(lambda i: icu.is_exercise(self.bank[i]), icu.row_ids(d)):
+                    rows += [o["row"] for o in planner.swaps(plan, d["day"], profile, self.bank, state, [], i)]
+            self.assertFalse({i for row in rows for i in icu.row_ids(row)} & set(profile["avoid"]))
+
+    def test_a_pattern_or_area_left_empty_is_an_accepted_gap(self):
+        areas = ["hamstring-fold", "band-hamstring-stretch"]
+        plan = self.draft(rider(avoid=self.CARRIES + areas))
+        patterns = {self.bank[i]["pattern"] for i in self.day(plan, "Mon")["workouts"]} - {"mobility"}
+        self.assertEqual(patterns, {"squat", "hinge", "push", "pull", "core"})
+        self.assertEqual((plan["gaps"], plan["warnings"]), ([], []))
+
+    def test_a_session_the_list_empties_says_why(self):
+        everything = [i for i, w in self.bank.items() if icu.is_exercise(w) and w["sport"] == "strength"]
+        gap = self.day(self.draft(rider(avoid=everything)), "Mon")["gap"]
+        self.assertIn("avoid list", gap)
+
+
 class UnavailableDays(Drafting):
-    def test_quality_moves_to_an_endurance_day_that_keeps_the_spacing(self):
+    def sessions(self, plan):
+        return [d["session"] for d in plan["days"]]
+
+    def test_an_unavailable_day_takes_the_place_of_a_recovery_day(self):
         plan = self.draft(rider(), unavailable=["Tue"])
-        tue, sat = self.day(plan, "Tue"), self.day(plan, "Sat")
+        tue, sun = self.day(plan, "Tue"), self.day(plan, "Sun")
         self.assertEqual((tue["session"], tue["workouts"]), ("Recovery", []))
-        self.assertIn("Sat", tue["reason"])
-        self.assertEqual(sat["session"], "Quality")  # Wed is next to Thursday's
-        self.assertIn("Tue", sat["reason"])
+        self.assertIn("Sun", tue["reason"])
+        self.assertEqual(sun["session"], "Quality")  # Friday is next to Thursday's
+        self.assertIn("Tue", sun["reason"])
+        self.assertEqual(self.sessions(plan).count("Recovery"), 2)  # as many as the template
         self.assertEqual(plan["warnings"], [])
 
-    def test_quality_with_no_room_is_dropped(self):
-        profile = with_cells(rider(), Sat="Recovery: rest")
+    def test_two_lost_days_still_leave_five_training_days(self):
+        plan = self.draft(rider(), unavailable=["Mon", "Tue"])
+        self.assertEqual(self.sessions(plan), ["Recovery", "Recovery", "Endurance", "Quality",
+                                               "Strength", "Endurance", "Quality"])
+        self.assertEqual(self.day(plan, "Sat")["workouts"], ["end-ride-75"])
+
+    def test_an_endurance_session_moves_to_a_recovery_day_with_its_add_on(self):
+        plan = self.draft(rider(), unavailable=["Wed"])
+        fri = self.day(plan, "Fri")
+        self.assertEqual((fri["session"], len(fri["addon"])), ("Endurance", 3))
+
+    def test_quality_with_no_recovery_day_that_suits_takes_an_endurance_day(self):
+        profile = with_cells(rider(), Fri="Recovery: rest", Sun="Endurance: run")
         plan = self.draft(profile, unavailable=["Tue"])
+        # Friday is next to Thursday's Quality; the ride it displaces can still go there
+        self.assertEqual(self.sessions(plan)[4:], ["Endurance", "Endurance", "Quality"])
+        self.assertIn("Sun", self.day(plan, "Fri")["reason"])
+
+    def test_with_no_recovery_day_to_spare_an_endurance_session_gives_way(self):
+        plan = self.draft(rider(), unavailable=["Mon", "Fri", "Sun"])
+        self.assertEqual(self.sessions(plan), ["Recovery", "Quality", "Strength", "Quality",
+                                               "Recovery", "Endurance", "Recovery"])
+
+    def test_a_recovery_day_that_is_always_the_same_stays(self):
+        profile = rider(availability={"days_per_week": "6", "fixed": {"Fri": "rest", "Sun": "recovery"}})
+        plan = self.draft(profile, unavailable=["Wed"])
+        self.assertEqual([self.day(plan, d)["session"] for d in ("Wed", "Fri", "Sun")], ["Recovery"] * 3)
+        self.assertIn("dropped", self.day(plan, "Wed")["reason"])
+
+    def test_quality_with_no_room_is_dropped(self):
+        plan = self.draft(rider(), unavailable=["Tue", "Sat", "Sun"])
         self.assertEqual([d["day"] for d in plan["days"] if d["session"] == "Quality"], ["Thu"])
         self.assertIn("dropped", self.day(plan, "Tue")["reason"])
 
-    def test_strength_moves_with_its_place_and_the_add_on_gives_way(self):
+    def test_strength_moves_with_its_place(self):
         profile = with_cells(rider(places={"home": ["bodyweight"], "gym": ["barbell", "bench", "cable", "bodyweight"]}),
                              Mon="Strength: strength @gym")
-        wed = self.day(self.draft(profile, unavailable=["Mon"]), "Wed")
-        self.assertEqual((wed["session"], wed["place"], wed["addon"]), ("Strength", "gym", []))
+        fri = self.day(self.draft(profile, unavailable=["Mon"]), "Fri")
+        self.assertEqual((fri["session"], fri["place"]), ("Strength", "gym"))
 
     def test_two_days_in_a_row(self):
         plan = self.draft(rider(), "push", unavailable=["Tue", "Wed"])
@@ -307,6 +395,39 @@ class UnavailableDays(Drafting):
     def test_an_unknown_day_is_an_error(self):
         with self.assertRaisesRegex(icu.PlanError, "Tuesday"):
             self.draft(rider(), unavailable=["Tuesday"])
+
+
+class AfterIllness(Drafting):
+    def back(self, profile, unavailable=(), level="normal"):
+        state = planner.read_state([], profile, self.bank)
+        plan = planner.draft(profile, self.bank, state, [], level, unavailable, dt.date(2026, 11, 2),
+                             after_illness=True)
+        self.assertEqual(plan["warnings"], [])
+        return plan
+
+    def test_an_easy_ride_changes_places_with_the_first_training_day(self):
+        plan = self.back(rider())
+        self.assertEqual([d["session"] for d in plan["days"]][:4],
+                         ["Endurance", "Quality", "Strength", "Quality"])
+        self.assertIn("ill", self.day(plan, "Mon")["reason"])
+        self.assertIn("Mon", self.day(plan, "Wed")["reason"])
+
+    def test_rest_days_and_unavailable_days_are_not_the_first_training_day(self):
+        plan = self.back(rider(), unavailable=["Mon"])
+        self.assertEqual(self.day(plan, "Tue")["session"], "Endurance")
+        self.assertEqual(sum(d["session"] == "Quality" for d in plan["days"]), 2)
+        plan = self.back(with_cells(rider(), Mon="Recovery: rest", Tue="Endurance: ride"))
+        self.assertEqual(self.day(plan, "Tue")["session"], "Endurance")
+        self.assertNotIn("ill", self.day(plan, "Tue")["reason"])
+
+    def test_with_no_easy_day_to_change_with_it_is_a_walk(self):
+        profile = self.example("profile-gym.md")  # no walk or run to swap in on a week of strength
+        mon = self.day(self.back(with_cells(profile, Sat="Recovery: rest")), "Mon")
+        self.assertEqual((mon["session"], mon["workouts"]), ("Recovery", ["rec-walk"]))
+        self.assertIn("dropped", mon["reason"])
+
+    def test_a_week_with_every_day_unavailable_is_just_rest(self):
+        self.assertTrue(all(d["workouts"] == [] for d in self.back(rider(), icu.DAYS)["days"]))
 
 
 class Swaps(Drafting):
@@ -399,6 +520,15 @@ class Swaps(Drafting):
         other = next(o for o, p in zip(options, patterns) if p == "core")
         self.assertEqual(other["row"]["workouts"][:at], mon["workouts"][:at])
 
+    def test_a_strength_sessions_swaps_offer_loaded_moves_first(self):
+        profile = self.example("profile-gym.md")
+        plan = self.draft(profile)
+        row = self.day(plan, "Mon")["workouts"]
+        push = next(i for i in row if self.bank[i]["pattern"] == "push")
+        options = [o["row"]["workouts"][row.index(push)] for o in self.swaps(plan, "Mon", profile, push)]
+        kinds = [self.bank[i]["equipment"] for i in options if self.bank[i]["pattern"] == "push"]
+        self.assertEqual(kinds, [["dumbbells"], ["bodyweight"], ["bodyweight"]])
+
     def test_losing_a_pattern_is_a_warning(self):
         profile = self.example("profile-gym.md")
         plan = self.draft(with_cells(profile, Wed="Recovery: rest", Fri="Recovery: rest"))
@@ -449,6 +579,72 @@ class Swaps(Drafting):
         self.assertEqual(self.ids(options)[:2], [["ss-2"], ["th-1"]])
 
 
+class Moving(Drafting):
+    def move(self, plan, day, to, profile=None):
+        moved = planner.move(plan, day, to, profile or rider(), self.bank)
+        rows = {d["day"]: d for d in moved["rows"]}
+        return moved, dict(plan, days=[rows.get(d["day"], d) for d in plan["days"]])
+
+    def test_the_two_days_change_places_and_it_says_so(self):
+        plan = self.draft(rider())
+        before = repr(plan)
+        moved, after = self.move(plan, "Wed", "Sun")
+        self.assertEqual([(d["day"], d["date"]) for d in moved["rows"]],
+                         [("Wed", dt.date(2026, 11, 4)), ("Sun", dt.date(2026, 11, 8))])
+        for field in ("session", "workouts", "addon", "alternative"):
+            self.assertEqual(self.day(after, "Sun")[field], self.day(plan, "Wed")[field])
+            self.assertEqual(self.day(after, "Wed")[field], self.day(plan, "Sun")[field])
+        self.assertEqual(moved["note"], "Wed's Endurance Session (Endurance 60: with openers) moves to Sun, "
+                                        "and Sun's Mobility Session moves to Wed.")
+        self.assertIn("You moved this from Wed.", self.day(after, "Sun")["reason"])
+        self.assertEqual(moved["warnings"], [])
+        self.assertEqual(repr(plan), before)
+
+    def test_a_rest_day_is_named(self):
+        profile = with_cells(rider(), Sun="Recovery: rest")
+        moved, _ = self.move(self.draft(profile), "Tue", "Sun", profile)
+        self.assertRegex(moved["note"], r"^Tue's Quality Session \(Threshold 2.*\) moves to Sun, "
+                                        "and Sun's rest day moves to Tue.$")
+
+    def test_only_the_warnings_it_adds_come_back(self):
+        plan = self.draft(rider())
+        plan["days"][2]["workouts"] = ["end-ride-50"]  # too short for a Normal week already
+        self.assertEqual(self.move(plan, "Wed", "Sun")[0]["warnings"], [])
+        self.assertEqual(self.move(plan, "Tue", "Wed")[0]["warnings"],
+                         ["Quality Sessions on consecutive days: Wed and Thu"])
+
+    def test_a_place_and_an_extension_travel_with_the_session(self):
+        profile = self.example("profile.md")
+        _, after = self.move(self.draft(profile), "Sat", "Fri", profile)
+        self.assertEqual([self.day(after, d)["place"] for d in ("Fri", "Sat")], ["gym", None])
+        plan = self.draft(rider(), "push")
+        plan["days"][1]["extend"] = ("th-2", 10)
+        self.assertEqual(self.day(self.move(plan, "Tue", "Sun")[1], "Sun")["extend"], ("th-2", 10))
+
+    def test_moving_it_on_names_only_the_last_day(self):
+        _, once = self.move(self.draft(rider()), "Wed", "Sun")
+        _, twice = self.move(once, "Sun", "Fri")
+        self.assertEqual(self.day(twice, "Fri")["reason"].count("You moved this"), 1)
+
+    def test_what_cannot_move_is_an_error(self):
+        plan = self.draft(rider())
+        for day, to, why in (("Tue", "Tue", "already"), ("Tue", "Someday", "unknown day")):
+            with self.subTest(to=to), self.assertRaisesRegex(icu.PlanError, why):
+                self.move(plan, day, to)
+        plan["days"][0]["done"] = "✓"
+        for day, to in (("Mon", "Tue"), ("Tue", "Mon")):
+            with self.assertRaisesRegex(icu.PlanError, "Mon.*Done"):
+                self.move(plan, day, to)
+
+    def test_a_record_read_from_disk_works_as_the_plan(self):
+        profile, last = self.example("profile.md"), planner.read_record(EXAMPLE_WEEK)
+        for d in last["days"]:
+            d["done"] = ""
+        moved, after = self.move(last, "Tue", "Sun", profile)
+        self.assertEqual(self.day(after, "Sun")["workouts"], ["th-2"])
+        self.assertEqual(moved["warnings"], [])
+
+
 class SavingADraft(Drafting):
     def test_a_draft_with_a_swap_saves_as_a_record_that_reads_back(self):
         profile = self.example("profile.md")
@@ -485,6 +681,11 @@ class CommandLine(unittest.TestCase):
         out = self.run_draft("--level", "push", "--unavailable", "Tue,Wed", record=False)
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertIn("Tue is unavailable", out.stdout)
+
+    def test_after_illness(self):
+        out = self.run_draft("--after-illness", "--level", "push", "--start", "2026-11-02")
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertRegex(out.stdout, r"Tue 11-03  Endurance")
 
     def test_mistakes_are_explained_without_a_traceback(self):
         for args, why in (((), "Usage"), (("--level", "hard"), "unknown Level"),

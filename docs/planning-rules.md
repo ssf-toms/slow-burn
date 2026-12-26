@@ -26,6 +26,7 @@ The same rules hold for every template:
 - **Pairings:** a Session combines Workouts (such as mobility then strength) only if the pair is in `pairings`. Nothing is ever paired with a Quality Session.
 - **Alternatives:** if `alternatives: on`, every Endurance Session names an Alternative in another tiered sport, so you can swap on the day.
 - **Equipment:** a Workout or Exercise can be planned only if every tag it needs is at the day's Place: its `@<place>`, or the default Place, the first in `places` (the one exception, `smart-trainer` on a structured ride, is in `docs/athlete-profile.md`). A ride is pushed as indoor only if the day's Place has a smart trainer. A slot the Bank can't fill is listed as a gap in the profile's Notes, and closed only by a checked Personal Workout or Exercise (`/add-workout`).
+- **Avoided Exercises:** an Exercise on the profile's `avoid` list is never planned (`docs/athlete-profile.md`).
 - **Real life wins.** If the user names a one-off constraint (a busy day, travel), move Sessions around it within the Adjustment rules below rather than forcing the template. A lasting change means re-running Setup.
 
 ### Worked example
@@ -70,8 +71,8 @@ When a Week Plan changes mid-week:
 - **Quality Sessions:** keep them on non-consecutive days, with at least one non-Quality day between.
 - **A missed Quality Session** is dropped. It moves only into a day that keeps the spacing above and replaces an Endurance Session.
 - **Endurance Sessions** swap freely: to their Alternative (if `alternatives: on`), or between days.
-- **Recovery Days** stay in the week. They are a Mobility Session, a walk, rest, or a recovery-type `other` activity. When a day is lost, an Endurance Session gives way first.
-- **An unavailable day** becomes rest. Its Quality Session moves onto an Endurance day if the spacing allows, and its Strength Session onto an Endurance day; otherwise they're dropped.
+- **Recovery Days** stay in the week. They are a Mobility Session, a walk, rest, or a recovery-type `other` activity. When a day is lost and the week has no Recovery Day to spare, an Endurance Session gives way first.
+- **An unavailable day** becomes rest, and counts as one of the week's Recovery Days. Its Session moves onto a template Recovery Day if the week then still has as many Recovery Days as the template, otherwise onto an Endurance day. A Quality Session moves only where the spacing allows. A Session with nowhere to go is dropped. A Recovery Day in `availability.fixed` stays as it is. An Endurance Session that gives way to a Quality Session takes a Recovery Day the same way, if there's one to spare.
 - **One Session a day** still holds.
 - **No Workout to fill a Session:** if a moved or swapped Session has no Workout the profile can fill (missing Equipment, or a gap in the Bank), flag it to the user. Fill it only from the Workout Bank, Core or Personal; a new Personal Workout goes through `/add-workout` first.
-- **Illness:** each sick day becomes a Recovery row with an empty Workout (rest). The first day back is Endurance or a walk, never Quality. If symptoms are above the neck only (a cold) and mild, a walk is fine.
+- **Illness:** each sick day becomes a Recovery row with an empty Workout (rest). The first day back is Endurance or a walk, never Quality. If symptoms are above the neck only (a cold) and mild, a walk is fine. This holds at a Check-in too: if last week ended in illness, the coming week's first training day is Endurance or a walk, so an Endurance Session changes places with whatever was there, or if none can without putting Quality Sessions on consecutive days, that day becomes a walk. In solo, the page asks whether the athlete is just back from being ill.

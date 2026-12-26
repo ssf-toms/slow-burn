@@ -23,7 +23,7 @@ from test_icu import EXAMPLES, athlete_dir, example_profile  # noqa: E402
 EXAMPLE_PROFILES = {"2026-W44.md": "profile.md", "profile-2026-W45.md": "profile.md",
                     "profile-gym-2026-W45.md": "profile-gym.md",
                     "profile-home-2026-W45.md": "profile-home.md"}
-DONE = {"Mon": "✓", "Tue": "✓ 8", "Wed": "↔ ride", "Thu": "✗", "Fri": "~", "Sat": "✓", "Sun": "✓"}
+DONE = {"Mon": "✓", "Tue": "✓ 8 (1 cut)", "Wed": "↔ ride", "Thu": "✗", "Fri": "~", "Sat": "✓", "Sun": "✓"}
 
 
 def git(d, *args):

@@ -7,7 +7,7 @@ A personal system for planning a week of training ahead of time: cycling, runnin
 ### Athlete
 
 **Athlete Profile**:
-The lasting description of the person being planned for: their Sport Tiers, Equipment, experience, availability, easy and threshold run pace, Places, and their FTP and heart-rate numbers. Their Week Templates are generated from it.
+The lasting description of the person being planned for: their Sport Tiers, Equipment, experience, availability, easy and threshold run pace, Places, Exercises to avoid, and their FTP and heart-rate numbers. Their Week Templates are generated from it.
 _Avoid_: Settings, config, user
 
 **Sport Tier**:
@@ -65,7 +65,7 @@ An Exercise the athlete adds themselves (a machine at their gym, a move from the
 _Avoid_: Custom exercise, user exercise
 
 **Bank gap**:
-A slot an athlete's Week Templates call for that the Workout Bank can't fill for them: a tiered sport with no Workouts, or Workouts that all need Equipment the athlete lacks. Setup lists gaps in the Athlete Profile's Notes. A gap can be closed by a Personal Workout or Personal Exercise that passes the checklist, never by an unchecked one made up on the spot. Called a gap for short.
+A slot an athlete's Week Templates call for that the Workout Bank can't fill for them: a tiered sport with no Workouts, or Workouts that all need Equipment the athlete lacks. Setup lists gaps in the Athlete Profile's Notes. A gap can be closed by a Personal Workout or Personal Exercise that passes the checklist, never by an unchecked one made up on the spot. A pattern left empty by the Exercises the athlete avoids is an accepted gap, and isn't listed or warned about. Called a gap for short.
 _Avoid_: Missing workout, hole, TODO
 
 **Ladder**:

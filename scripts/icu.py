@@ -421,6 +421,27 @@ def needed_equipment(w):
             if not (t == SMART_TRAINER and w["delivery"] == "workout")]
 
 
+def avoided(profile, bank):
+    """The Exercises the athlete can't or won't do (`avoid`, docs/athlete-profile.md). An ID that
+    isn't an Exercise is an error: a slip there would plan the very move they ruled out."""
+    ids = profile.get("avoid") or []
+    if not isinstance(ids, list):
+        raise ProfileError("`avoid` must be a list of Exercise IDs, like [bear-crawl]")
+    unknown = [i for i in ids if not is_exercise(bank.get(i, {}))]
+    if unknown:
+        raise ProfileError(f"`avoid` lists {', '.join(unknown)}: not an Exercise in the Bank")
+    return set(ids)
+
+
+def accepted_gaps(bank, profile, field="pattern"):
+    """The patterns, or mobility `area`s, with no Exercise left at any Place because of `avoid`."""
+    avoid = avoided(profile, bank)
+    kits = places(profile).values() if avoid else ()
+    fits = [w for w in bank.values() if is_exercise(w) and field in w
+            and any(set(needed_equipment(w)) <= kit for kit in kits)]
+    return {w[field] for w in fits} - {w[field] for w in fits if w["id"] not in avoid}
+
+
 def alternatives_of(w):
     """A Workout's `alternative`, one ID or a list in order of preference."""
     alt = w.get("alternative") or []
@@ -536,6 +557,8 @@ def plan_problems(d, bank, level, profile, place):
         for pace in PACES:
             if placeholder(pace) in w["prose"] and not profile.get(pace):
                 problems.append(PlanWarning(f"{w['id']} needs {pace} in the profile"))
+    problems += [PlanWarning(f"{i} is on the profile's avoid list")
+                 for i in dict.fromkeys(ids) if i in avoided(profile, bank)]
     problems += composition_problems(d, bank)
     workouts = composed(d["workouts"], bank, level)
     pairing = pairing_problem(d["session"], workouts, profile.get("pairings") or [])
@@ -671,9 +694,9 @@ def endurance_warnings(days, bank, level):
     return out
 
 
-def strength_warnings(days, bank):
+def strength_warnings(days, bank, profile):
     """Picking rule 6 (bank/README.md), Balance: all the week's strength together covers every
-    pattern, except in a week whose only strength is an Add-on or two."""
+    pattern the profile's `avoid` leaves, except in a week whose only strength is an Add-on or two."""
     def strength(ids):
         return [bank[i] for i in ids if i in bank and bank[i]["sport"] == "strength"]
     sessions = [strength(d["workouts"]) for d in days]
@@ -683,7 +706,8 @@ def strength_warnings(days, bank):
         return []
     if not all(is_exercise(w) for w in moves):
         return []  # a whole strength Workout has no patterns to check
-    missed = [p for p in STRENGTH_PATTERNS if p not in {w["pattern"] for w in moves}]
+    covered = {w["pattern"] for w in moves} | accepted_gaps(bank, profile)
+    missed = [p for p in STRENGTH_PATTERNS if p not in covered]
     return [f"the week's strength misses {', '.join(missed)}"] if missed else []
 
 
@@ -691,7 +715,7 @@ def week_warnings(days, bank, level, profile):
     """Checks on the whole week, as sentences. They only warn: `push-week` still goes ahead."""
     level = level if level in QUALITY_MAX else "normal"  # as ROUNDS does
     out = (quality_warnings(days, level, profile) + endurance_warnings(days, bank, level)
-           + strength_warnings(days, bank))
+           + strength_warnings(days, bank, profile))
     # Generation rule 1 (docs/planning-rules.md). A day with no Session is an unplanned day in a
     # partial week, which may have been one.
     if all(d["session"] and d["session"] != "Recovery" for d in days):
@@ -707,6 +731,7 @@ def build_events(fm, days, bank, profile):
     tiered = set(profile.get("tiers") or {})
     alternatives = profile.get("alternatives") == "on"
     place_equipment = places(profile).values()
+    avoided(profile, bank)  # a mistake in the list is reported whatever the week holds
 
     def description(w):
         out = w["prose"]

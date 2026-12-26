@@ -322,6 +322,20 @@ class ProfileChecks(unittest.TestCase):
         self.assertIn("Wed: kb-halo needs kettlebell (not at home)", problems)
         self.assertFalse(any("band-pull-apart" in p for p in problems))
 
+    def test_an_exercise_on_the_avoid_list_is_refused_in_guided_and_a_warning_in_solo(self):
+        athlete_dir(self, INDOOR_PROFILE.replace("places:", "avoid: [kb-swing]\nplaces:"))
+        for row in ({"Mon": ("Strength", "kb-swing, push-up, dead-bug", "")},
+                    {"Wed": ("Endurance", "end-ride-60", "kb-swing, push-up")}):
+            problems = build(week(self, row))[1]
+            self.assertEqual([p[5:] for p in problems], ["kb-swing is on the profile's avoid list"])
+            self.assertIsInstance(problems[0], icu.PlanWarning)
+
+    def test_an_avoid_list_that_cannot_work_is_a_profile_problem(self):
+        for value, why in (("[kb-swnig]", "kb-swnig"), ("[th-2]", "th-2"), ("kb-swing", "list")):
+            athlete_dir(self, INDOOR_PROFILE.replace("places:", f"avoid: {value}\nplaces:"))
+            with self.subTest(value), self.assertRaisesRegex(icu.ProfileError, f"avoid.*{why}"):
+                build(week(self, {"Tue": ("Quality", "th-2", "")}))
+
     def test_rides_need_no_smart_trainer_to_be_planned(self):
         self.assertEqual(self.problems(example_profile(), {"Tue": ("Quality", "th-2")}), [])
 
@@ -1161,6 +1175,16 @@ class WeekWarnings(unittest.TestCase):
         self.assertEqual(self.warn(rows), [])
         rows["Sun"] = ("Endurance", "run-easy-8-10", "push-up, air-squat")
         self.assertEqual(self.warn(rows), ["the week's strength misses hinge, pull"])
+
+    def test_a_pattern_emptied_by_the_avoid_list_is_accepted_only_at_every_place(self):
+        no_carry = {"Mon": ("Strength", "air-squat, glute-bridge, push-up, prone-ytw, dead-bug", "")}
+        missed = "the week's strength misses carry"
+        avoid = INDOOR_PROFILE.replace("places:", "avoid: [bear-crawl, kb-rack-carry, kb-suitcase-carry]\nplaces:")
+        self.assertEqual(self.warn(no_carry), [missed])
+        self.assertEqual(self.warn(no_carry, profile=avoid), [])
+        self.assertEqual(self.warn(no_carry, profile=avoid.replace("bear-crawl, ", "")), [missed])
+        gym = avoid.replace("places:\n", "places:\n  gym: [dumbbells]\n")
+        self.assertEqual(self.warn(no_carry, profile=gym), [missed])
 
     def test_endurance_lengths_outside_the_levels_range(self):
         for level, wid, problem in (

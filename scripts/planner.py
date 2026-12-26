@@ -6,14 +6,16 @@ and docs/week-records.md. Change a rule there and here in the same commit.
 
   read_record(path)                      a Week Record as data
   read_state(records, profile, bank)     the state after the last Record, from its Next block
-  read_done(text)                        a Done cell as data
+  read_done(text), done_text(done)       a Done cell as data, and back
   next_state(record, state, bank)        the state after a reviewed week
   load_warnings(records, fitness, profile)
   read_profile(text), load_profile()     the profile with its Week Templates and Notes
   load_records()                         every Week Record, oldest first
   target_week(records)                   the Monday to plan
-  draft(profile, bank, state, records, level, unavailable, start)          a drafted week
+  draft(profile, bank, state, records, level, unavailable, start, after_illness)
+                                         a drafted week
   swaps(plan, day, profile, bank, state, records, exercise)    what could replace a Session
+  move(plan, day, to, profile, bank)     a Session moved to another day, and what that changes
   open_record(path)                      a Week Record with the version a save needs
   save_checkin(plan, bank, profile, review)
   save_adjustment(path, version, days, changes, reason, bank, profile)
@@ -69,18 +71,31 @@ def read_record(path):
                 load_warning=fm.get("load_warning"), days=days, next=[l for l in lines if l])
 
 
+DONE_MARKS = {"done": "✓", "partly": "~", "missed": "✗", "swapped": "↔", None: ""}
+
+
 def read_done(text):
     """A Done cell (docs/week-records.md, "Plan table"): its mark (done, partly, missed,
-    swapped, or None when empty), a Quality Session's effort, and the sport swapped to."""
+    swapped, or None when empty), a Quality Session's effort and `cut`, the reps cut short in
+    it, and the sport swapped to. What the cell doesn't say is None."""
     text = text.strip()
-    mark, effort, sport = {"": None, "✓": "done", "~": "partly", "✗": "missed"}.get(text, "?"), None, None
-    if re.fullmatch(r"✓\s*([1-9]|10)", text):
-        mark, effort = "done", int(text[1:])
-    elif text.startswith("↔") and text[1:].strip() in SWAP_SPORTS:
-        mark, sport = "swapped", text[1:].strip()
-    if mark == "?":
+    cut = re.search(r"\s*\(([1-9]\d*) cut\)$", text)
+    rest = text[:cut.start()] if cut else text
+    mark, effort, sport = {"": None, "✓": "done", "~": "partly", "✗": "missed"}.get(rest, "?"), None, None
+    if re.fullmatch(r"✓\s*([1-9]|10)", rest):
+        mark, effort = "done", int(rest[1:])
+    elif rest.startswith("↔") and rest[1:].strip() in SWAP_SPORTS:
+        mark, sport = "swapped", rest[1:].strip()
+    if mark == "?" or cut and not (effort or mark == "partly"):
         raise StateError(f"can't read the Done value {text!r}")
-    return dict(mark=mark, effort=effort, sport=sport)
+    return dict(mark=mark, effort=effort, sport=sport, cut=int(cut.group(1)) if cut else None)
+
+
+def done_text(done):
+    """What read_done reads, as the text of the cell. `cut` is written only when reps were cut."""
+    extra = done.get("effort") or done.get("sport")
+    return (DONE_MARKS[done["mark"]] + (f" {extra}" if extra else "")
+            + (f" ({done['cut']} cut)" if done.get("cut") else ""))
 
 
 # ── the state ────────────────────────────────────────────────────────────
@@ -215,16 +230,15 @@ def read_state(records, profile, bank):
 
 
 # ── climbing and rotation ────────────────────────────────────────────────
-def outcome(done, cut_short=None):
+def outcome(done):
     """What a Quality Session means for its Ladder, by picking rule 2: "climb", "repeat" or
-    "failed", or None when there was no attempt. `cut_short` is the number of reps cut short,
-    if known: a Record has no field for it."""
+    "failed", or None when there was no attempt."""
     if done["mark"] == "missed":
         return None
-    effort = done["effort"] or 0
-    if effort >= 9 or (cut_short or 0) > 1:
+    effort, cut = done["effort"] or 0, done["cut"] or 0
+    if effort >= 9 or cut > 1:
         return "failed"
-    if effort == 8 or cut_short == 1 or done["mark"] == "partly":
+    if effort == 8 or cut == 1 or done["mark"] == "partly":
         return "repeat"
     if not effort:
         raise StateError("needs its effort, 1–10 (`✓ 6`)")
@@ -246,7 +260,7 @@ def quality_attempts(record, bank):
                     raise StateError("no Done value")
                 if done["mark"] == "swapped":
                     raise StateError("only an Endurance Session can be swapped for its Alternative")
-                yield w, done, outcome(done, d.get("cut_short"))
+                yield w, done, outcome(done)
             except StateError as e:
                 raise StateError(f"{record['week']}, {d['day']}: {wid}: {e}") from None
 
@@ -279,8 +293,7 @@ def moved(bank, ladder, step, by):
 def next_state(record, state, bank):
     """The state after `record`, a reviewed week that was planned from `state`.
 
-    A day may carry `cut_short`, the reps cut short in its Quality Session. A Done value the
-    rules need but can't use is a StateError naming the day."""
+    A Done value the rules need but can't use is a StateError naming the day."""
     new = {s: dict(here, steps=dict(here["steps"]), failed=dict(here["failed"]))
            for s, here in state.items()}
     if record["level"] != "light":  # picking rules 1 and 2: a Light week leaves both alone
@@ -380,6 +393,9 @@ LADDER_NAMES = {"sweet-spot": "Sweet Spot", "threshold": "Threshold", "vo2max": 
 # Exercises the draft aims for (picking rules 6 and 9): the top of 5–6 and 2–3, because six
 # patterns fill a Session, and the least a composed Mobility Session holds.
 STRENGTH_SIZE, ADD_ON_SIZE, MOBILITY_SIZE = 6, 3, icu.MOBILITY_BLOCK[0]
+# Picking rule 6, Loaded first: the Equipment that counts as weights, and the patterns it's for.
+WEIGHTS = {"kettlebell", "dumbbells", "barbell", "cable", "machines"}
+LOADED_PATTERNS = ("squat", "hinge", "push", "pull")
 COMPOSED = "composed"  # a Mobility Session made of Exercises, next to the whole Workouts' IDs
 
 
@@ -451,54 +467,112 @@ def longest_of(days):
     return next((d for d in ("Sat", "Sun") if d in days), days[-1])
 
 
+def unloaded(w):
+    """Whether a Strength Session would rather have another Exercise: one that uses weights."""
+    return w["pattern"] in LOADED_PATTERNS and not WEIGHTS & set(w["equipment"])
+
+
 def activity_name(option):
     """A template option in words: "mobility and strength"."""
     return " and ".join(a.removeprefix(icu.OTHER) for a in option)
 
 
 def fit(cells, unavailable, profile):
-    """The Adjustment rules for unavailable days (docs/planning-rules.md): each becomes rest, its
-    Quality Session moves onto an Endurance day if the spacing allows, and its Strength Session
-    onto an Endurance day; otherwise they're dropped. Returns the cells, with None for an
-    unavailable day, and {day: what happened to it}."""
+    """The Adjustment rules for unavailable days (docs/planning-rules.md): each becomes rest and
+    counts as one of the week's Recovery Days, so its Session can move onto a template Recovery
+    Day, or else onto an Endurance day, where an Endurance Session gives way. Quality moves only
+    where the spacing allows. A Session with nowhere to go is dropped. Returns the cells, with
+    None for an unavailable day, and {day: what happened to it}."""
     out = {day: None if day in unavailable else cell for day, cell in cells.items()}
     notes = {day: [f"{day} is unavailable, so it's rest."] for day in icu.DAYS if day in unavailable}
     fixed = (profile.get("availability") or {}).get("fixed") or {}
     long = set(long_days(profile).values())
     index = icu.DAYS.index
+    displaced = {}  # {Endurance day: the unavailable day whose Quality Session took it}
+
+    def free(kind):
+        """The days a Session of this kind may move onto. A Recovery Day in `fixed` stays one."""
+        return [d for d, c in out.items() if c and c == cells[d] and (
+            c["kind"] == "Recovery" and d not in fixed or c["kind"] == "Endurance" and kind != "Endurance")]
 
     def spaced(targets):
         quality = {index(d) for d, c in out.items() if c and c["kind"] == "Quality"}
         landed = [index(t) for t in targets if t]
         return not any(abs(t - q) == 1 for t in landed for q in quality | set(landed))
 
-    for kind in ("Quality", "Strength"):
-        movers = [d for d in icu.DAYS if d in unavailable and cells[d]["kind"] == kind]
-        free = [d for d, c in out.items() if c and c["kind"] == "Endurance"]
+    # The harder to place first, and Endurance last: it's what gives way.
+    for kind in ("Quality", "Strength", "Other", "Endurance"):
+        movers = [d for d in icu.DAYS if cells[d]["kind"] == kind and (d in unavailable or d in displaced)]
 
         def cost(targets):
-            """Fewest dropped, then away from fixed and long days, then the nearest."""
+            """Fewest dropped, then onto Recovery Days, then away from fixed and long days, then
+            the nearest."""
             pairs = [(m, t) for m, t in zip(movers, targets) if t]
-            return (targets.count(None), sum(t in fixed for _, t in pairs), sum(t in long for _, t in pairs),
+            easy = [t for _, t in pairs if cells[t]["kind"] == "Endurance"]
+            return (targets.count(None), len(easy), sum(t in fixed for t in easy), sum(t in long for t in easy),
                     sum(abs(index(m) - index(t)) for m, t in pairs), [index(t) for _, t in pairs])
-        plans = [t for t in itertools.product(free + [None], repeat=len(movers))
+        plans = [t for t in itertools.product(free(kind) + [None], repeat=len(movers))
                  if len(set(t) - {None}) == len(t) - t.count(None) and (kind != "Quality" or spaced(t))]
         for day, target in zip(movers, min(plans, key=cost)):
             if target is None:
-                why = ("no Endurance day keeps Quality Sessions apart" if kind == "Quality" and free
-                       else "there's no Endurance day left for it")
+                if day in displaced:
+                    notes[day].append("There's no Recovery Day to spare for that one, so it's dropped.")
+                    continue
+                why = ("no free day keeps Quality Sessions apart" if kind == "Quality" else
+                       "there's no Recovery Day to spare" if kind == "Endurance" else "there's no day left for it")
                 notes[day].append(f"Its {kind} Session is dropped: {why}.")
                 continue
-            lost = cells[target]
-            notes[day].append(f"Its {kind} Session moves to {target}.")
-            notes[target] = [f"Moved from {day}, which is unavailable, in place of an Endurance "
-                             + " or ".join(map(activity_name, lost["options"]))
-                             + (" and its Add-on." if lost["addon"] else ".")]
+            if day in displaced:
+                notes[day].append(f"That one moves to {target}.")
+                notes[target] = [f"Moved from {day}, which has {displaced[day]}'s Quality Session now."]
+            else:
+                notes[day].append(f"Its {kind} Session moves to {target}.")
+                notes[target] = [f"Moved from {day}, which is unavailable, in place of "
+                                 + replaced_name(cells[target])]
+            if cells[target]["kind"] == "Endurance":
+                if kind == "Quality":
+                    displaced[target] = day
+                else:
+                    notes[target].append("There's no Recovery Day to spare for that one, so it's dropped.")
             out[target] = cells[day]
-    for day in unavailable:
-        if cells[day]["kind"] in ("Endurance", "Other"):
-            notes[day].append(f"Its {cells[day]['kind']} Session is dropped.")
     return out, notes
+
+
+def ease_in(cells, notes, profile):
+    """The Illness rule at a Check-in (docs/planning-rules.md): the week's first training day is
+    Endurance or a walk. It changes places with an Endurance day that keeps Quality Sessions
+    apart; without one, it's a walk. Takes what `fit` returned."""
+    out, notes = dict(cells), dict(notes)
+    first = next((d for d, c in out.items() if c and c["kind"] != "Recovery"), None)
+    if first is None or out[first]["kind"] == "Endurance":
+        return out, notes
+    fixed = (profile.get("availability") or {}).get("fixed") or {}
+    long = set(long_days(profile).values())
+    why, session = "The first day back after being ill is an easy one.", out[first]
+
+    def apart(day):
+        quality = [icu.DAYS.index(day if d == first else d) for d, c in out.items() if c and c["kind"] == "Quality"]
+        return session["kind"] != "Quality" or not any(
+            abs(a - b) == 1 for a, b in itertools.combinations(quality, 2))
+    easy = [d for d, c in out.items() if c and c["kind"] == "Endurance" and apart(d)]
+    if easy:
+        day = min(easy, key=lambda d: (d in fixed, d in long, icu.DAYS.index(d)))
+        out[first], out[day] = out[day], session
+        notes[day] = notes.get(day, []) + [f"Changed places with {first}, because you're just back from being ill."]
+        notes[first] = notes.get(first, []) + [why, f"Its {session['kind']} Session is on {day}."]
+    else:
+        out[first] = dict(kind="Recovery", options=[["walk"]], alt=None, addon=False, place=None)
+        notes[first] = notes.get(first, []) + [why, f"Its {session['kind']} Session is dropped: "
+                                               "no Endurance day can change places with it."]
+    return out, notes
+
+
+def replaced_name(cell):
+    """What a Session takes the place of, in words."""
+    if cell["kind"] == "Recovery":
+        return "a Recovery Day."
+    return (f"an Endurance {' or '.join(map(activity_name, cell['options']))}"
+            + (" and its Add-on." if cell["addon"] else "."))
 
 
 def target_week(records, today=None):
@@ -511,13 +585,14 @@ def target_week(records, today=None):
     return monday + dt.timedelta(days=7)
 
 
-def draft(profile, bank, state, records, level, unavailable=(), start=None):
+def draft(profile, bank, state, records, level, unavailable=(), start=None, after_illness=False):
     """A Week Plan for solo planning: the profile's Week Template for `level`, fitted around the
     `unavailable` days (["Tue", ...]) and filled by the picking rules (bank/README.md).
 
     `profile` comes from read_profile or load_profile, `state` from read_state or next_state, and
     `records` are the past weeks, oldest first. `start` is the week's Monday, by default the one
-    after the last Record. The same inputs give the same week. Returns:
+    after the last Record. `after_illness`: last week ended in illness, so the first training day
+    is easy. The same inputs give the same week. Returns:
       week, start, level
       days      as icu.parse_week gives them, so the whole-week checks and build_events take them,
                 each with `activities` (what the template asks for), `reason`, `alternative` (the
@@ -533,6 +608,8 @@ def draft(profile, bank, state, records, level, unavailable=(), start=None):
     if start is None:
         start = records[-1]["start"] + dt.timedelta(days=7) if records else target_week(records)
     cells, notes = fit(template_cells(profile, level), set(unavailable), profile)
+    if after_illness:
+        cells, notes = ease_in(cells, notes, profile)
     week = Week(profile, bank, state, records, level)
     for i, day in enumerate(icu.DAYS):
         cell = cells[day] or dict(kind="Recovery", options=[[REST]], alt=None, addon=False, place=None)
@@ -559,6 +636,7 @@ class Week:
         self.bank = {**bank, **others}
         self.order = {i: n for n, i in enumerate(self.bank)}
         self.places = icu.places(profile)
+        self.avoid = icu.avoided(profile, self.bank)
         self.days = list(days)
         self.last_week = {d["day"]: d for d in records[-1]["days"]} if records else {}
         self.used = {}  # when each ID, activity and form of Mobility Session was last planned
@@ -591,12 +669,16 @@ class Week:
         return out
 
     def usable(self, place, sport, kind):
-        """(the Workouts or Exercises that can be planned at `place`, why there are none)."""
+        """(the Workouts or Exercises that can be planned at `place`, why there are none). Never
+        one on the profile's `avoid` list."""
         found = [w for w in self.bank.values() if w["sport"] == sport and w["kind"] == kind]
-        fits = [w for w in found if not self.lacking(w, place)]
         what = "Exercise" if kind == "exercise" else "Workout"
         if not found:
             return [], f"the Bank has no {sport} {what}"
+        found = [w for w in found if w["id"] not in self.avoid]
+        if not found:
+            return [], f"every {sport} {what} is on the profile's avoid list"
+        fits = [w for w in found if not self.lacking(w, place)]
         needs = dict.fromkeys(t for w in found for t in self.lacking(w, place))
         at = f" at {place}" if place else ""
         return fits, None if fits else f"no {sport} {what} fits{at}: they need {', '.join(needs)}"
@@ -627,7 +709,7 @@ class Week:
         long = self.long_days_of(easy)
         for d in sorted(easy, key=lambda d: (d["day"] not in long.values(), not d["cell"]["alt"])):
             self.fill_endurance(d, long.get(d["activities"][0]) == d["day"])
-        for d in days:
+        for d in sorted(days, key=lambda d: "strength" not in d["activities"]):
             self.fill_rest(d)
         for d in (d for d in days if "strength" in d["activities"]):
             self.fill_strength(d)
@@ -789,8 +871,8 @@ class Week:
             d["why"].append(f"You can swap it on the day for: {offered['name']}.")
 
     def round_robin(self, moves, groups, field, size):
-        """`size` moves, one from each group in turn, least used first in each."""
-        left, out = self.least_used(moves), []
+        """`size` of the ranked `moves`, one from each group in turn, the first in each."""
+        left, out = list(moves), []
         while len(out) < size and any(w.get(field) in groups for w in left):
             for g in groups:
                 w = next((w for w in left if w.get(field) == g), None)
@@ -799,14 +881,17 @@ class Week:
                     left.remove(w)
         return out
 
-    def compose_strength(self, place, size, groups=icu.STRENGTH_PATTERNS, avoid=()):
-        """Picking rule 6: one Exercise per pattern in turn."""
-        moves = [w for w in self.usable(place, "strength", "exercise")[0] if w["id"] not in avoid]
+    def compose_strength(self, place, size, groups=icu.STRENGTH_PATTERNS, skip=(), session=True):
+        """Picking rule 6: one Exercise per pattern in turn, least used first. In a Session (not an
+        Add-on) those that use weights come before any that don't, even ones used last week."""
+        moves = self.least_used(w for w in self.usable(place, "strength", "exercise")[0] if w["id"] not in skip)
+        if session:
+            moves.sort(key=unloaded)
         return self.round_robin(moves, groups, "pattern", size)
 
-    def compose_mobility(self, place, size=MOBILITY_SIZE, avoid=()):
+    def compose_mobility(self, place, size=MOBILITY_SIZE, skip=()):
         """Picking rule 9: one Exercise per area in turn, then those without an area."""
-        moves = [w for w in self.usable(place, icu.MOBILITY, "exercise")[0] if w["id"] not in avoid]
+        moves = self.least_used(w for w in self.usable(place, icu.MOBILITY, "exercise")[0] if w["id"] not in skip)
         return self.round_robin(moves, (*icu.AREAS, None), "area", size)
 
     def put(self, d, activity, ids):
@@ -820,7 +905,7 @@ class Week:
         last = {i for d in self.last_week.values() for i in icu.row_ids(d)}
         again = [w["name"] for w in moves if w["id"] in last]
         out = f"{what} for {', '.join(dict.fromkeys(g for g in groups if g))}."
-        return out + (f" In last week's plan too, because there's no fresher one: {', '.join(again)}." if again else "")
+        return out + (f" In last week's plan too, because nothing fresher fits as well: {', '.join(again)}." if again else "")
 
     def fill_strength(self, d):
         moves = self.compose_strength(d["place"], STRENGTH_SIZE)
@@ -846,7 +931,7 @@ class Week:
             for p in patterns([i]):
                 used[p] = max(date, used.get(p, date))
         order = sorted(icu.STRENGTH_PATTERNS, key=lambda p: (covered[p], p in last, used.get(p, dt.date.min)))
-        moves = self.compose_strength(d["place"], ADD_ON_SIZE, order)
+        moves = self.compose_strength(d["place"], ADD_ON_SIZE, order, session=False)
         if len(moves) < icu.ADD_ON_BLOCK[0]:
             d["gap"] = " ".join(filter(None, [d["gap"], "Add-on: " + self.short_of(
                 moves, "strength", d["place"], icu.ADD_ON_BLOCK[0])]))
@@ -876,13 +961,17 @@ class Week:
                 d["why"].append("A rest day in your template.")
 
     def fill_mobility(self, d):
-        """Picking rule 9: a whole mobility Workout or a composed Session, taking turns."""
+        """Picking rule 9: a whole mobility Workout before strength if there is one. Otherwise that
+        or a composed Session, taking turns."""
         moves = self.compose_mobility(d["place"])
         whole = {w["id"]: w for w in self.usable(d["place"], icu.MOBILITY, "mobility")[0]}
         forms = list(whole) + [COMPOSED] * (len(moves) >= icu.MOBILITY_BLOCK[0])
         if not forms:
             d["gap"] = self.short_of(moves, icu.MOBILITY, d["place"], icu.MOBILITY_BLOCK[0])
             return
+        before_strength = "strength" in d["activities"] and bool(whole)
+        if before_strength:
+            forms = list(whole)
         week = Counter(f for o in self.days for f in self.mobility_forms_in(o))
         form = min(forms, key=lambda f: (week[f], self.used.get(f, dt.date.min), forms.index(f)))
         if form == COMPOSED:
@@ -890,20 +979,24 @@ class Week:
             d["why"].append(self.explain_moves("Mobility", moves, [w.get("area") for w in moves]))
         else:
             self.put(d, icu.MOBILITY, [form])
-            d["why"].append(f"{whole[form]['name']}, taking turns with the week's other mobility.")
+            d["why"].append(f"{whole[form]['name']}, "
+                            + ("before the strength." if before_strength else
+                               "taking turns with the week's other mobility."))
 
     def gaps(self):
-        """What the week as a whole can't cover: patterns (picking rule 6) and areas (rule 9)."""
+        """What the week as a whole can't cover: patterns (picking rule 6) and areas (rule 9),
+        except those the profile's `avoid` leaves empty."""
         for d in self.days:
             d.pop("parts", None)
         moves = [self.bank[i] for d in self.days for i in icu.row_ids(d) if icu.is_exercise(self.bank[i])]
         out = []
-        if icu.strength_warnings(self.days, self.bank):
-            have = {w["pattern"] for w in moves}
+        if icu.strength_warnings(self.days, self.bank, self.profile):
+            have = {w["pattern"] for w in moves} | icu.accepted_gaps(self.bank, self.profile)
             out += [f"{p}: no {p} Exercise fits the Equipment on this week's strength days"
                     for p in icu.STRENGTH_PATTERNS if p not in have]
         areas = {w.get("area") for w in moves if icu.is_mobility(w)}
         if areas:
+            areas |= icu.accepted_gaps(self.bank, self.profile, "area")
             out += [f"{a}: no {a} mobility Exercise fits the Equipment on this week's mobility days"
                     for a in icu.AREAS if a not in areas]
         return out
@@ -993,7 +1086,7 @@ class Week:
             return
         for place in self.places_first(d["place"]):
             whole = self.least_used(self.usable(place, icu.MOBILITY, "mobility")[0])
-            fresh = self.compose_mobility(place, avoid=d["workouts"])
+            fresh = self.compose_mobility(place, skip=d["workouts"])
             if len(fresh) < icu.MOBILITY_BLOCK[0]:
                 fresh = self.compose_mobility(place)
             for w in whole:
@@ -1016,7 +1109,7 @@ class Week:
         now = [self.bank[i] for i in d["workouts"] if i in self.bank]
         strength = [w for w in now if w["sport"] == "strength"]
         others = [w for w in now if w["sport"] != "strength"]
-        fresh = self.compose_strength(d["place"], STRENGTH_SIZE, avoid=d["workouts"])
+        fresh = self.compose_strength(d["place"], STRENGTH_SIZE, skip=d["workouts"])
         if len(fresh) >= icu.STRENGTH_BLOCK[0]:
             row = self.replaced(d, "Strength", others + fresh, d["activities"], d["place"])
             row["why"].append("Other strength Exercises.")
@@ -1084,13 +1177,14 @@ class Week:
 
     def exercise_options(self, d, exercise):
         """(label, row) for each Exercise that could take `exercise`'s place: its pattern first
-        (its area for mobility), then the least used."""
+        (its area for mobility), then weights before none in a Strength Session, then the least used."""
         old = self.bank.get(exercise)
         if exercise not in icu.row_ids(d) or not old or not icu.is_exercise(old):
             raise icu.PlanError(f"{d['day']}: {exercise} isn't an Exercise in this row")
         moves = [w for w in self.usable(d["place"], old["sport"], "exercise")[0] if w["id"] not in icu.row_ids(d)]
-        for w in sorted(self.least_used(moves), key=lambda w: (w["pattern"] != old["pattern"],
-                                                              w.get("area") != old.get("area"))):
+        session = exercise in d["workouts"]
+        for w in sorted(self.least_used(moves), key=lambda w: (
+                w["pattern"] != old["pattern"], w.get("area") != old.get("area"), session and unloaded(w))):
             def swapped(ids):
                 return [w["id"] if i == exercise else i for i in ids]
             yield w["name"], dict(d, workouts=swapped(d["workouts"]), addon=swapped(d["addon"]),
@@ -1134,6 +1228,53 @@ def swaps(plan, day, profile, bank, state, records, exercise=None):
         return list(offer(week.exercise_options(d, exercise)))
     options, tests = week.session_options(d)
     return sorted(offer(options), key=lambda o: bool(o["warnings"])) + list(offer(tests))
+
+
+def move(plan, day, to, profile, bank):
+    """Move a day's Session to another day of a plan (a draft, edited or not, or a Record from
+    read_record). The two days change places, so nothing is lost. Returns:
+      rows      the two changed days, whole, to put in plan["days"]
+      warnings  the ones it would add to the plan
+      note      a sentence saying where both Sessions went, `to`'s own included"""
+    for d in (day, to):
+        if d not in icu.DAYS:
+            raise icu.PlanError(f"unknown day {d!r} (known: {', '.join(icu.DAYS)})")
+    if day == to:
+        raise icu.PlanError(f"{day}'s Session is already on {day}")
+    a, b = (plan["days"][icu.DAYS.index(d)] for d in (day, to))
+    for d in (a, b):
+        if d["done"]:
+            raise icu.PlanError(f"{d['day']} already has a Done value, so its Session stays there")
+    everything = {**bank, **icu.other_workouts(profile)}
+
+    def placed(d, on):
+        reason = re.sub(r" ?You moved this from \w+\.", "", d.get("reason") or "")
+        return dict(d, day=on["day"], date=on["date"],
+                    reason=f"{reason} You moved this from {d['day']}.".strip())
+    rows = sorted([placed(a, b), placed(b, a)], key=lambda d: d["date"])
+    days = [next((r for r in rows if r["day"] == d["day"]), d) for d in plan["days"]]
+
+    def warnings(week, pair):
+        return ([f"{d['day']}: {w}" for d in pair for w in row_warnings(d, everything, plan["level"], profile)]
+                + icu.week_warnings(week, bank, plan["level"], profile))
+
+    def renamed(text):
+        return re.sub(rf"\b({day}|{to})\b", lambda m: to if m[1] == day else day, text)
+    before = warnings(plan["days"], (a, b))
+    before += [renamed(w) for w in before]  # a problem that only moved along isn't a new one
+    return dict(rows=rows, warnings=[w for w in warnings(days, rows) if w not in before],
+                note=f"{session_name(a, everything)} moves to {to}, and {session_name(b, everything)} moves to {day}.")
+
+
+def session_name(d, bank):
+    """A day's Session in words: "Tue's Quality Session (Threshold 2)", "Sun's rest day"."""
+    if not d["workouts"] and not d.get("gap"):
+        return f"{d['day']}'s rest day" if d["session"] == "Recovery" else f"{d['day']}'s empty day"
+    whole = [bank[i]["name"] if i in bank else i for i in d["workouts"] if not icu.is_exercise(bank.get(i, {}))]
+    what = d["session"]
+    if what == "Recovery":
+        what = "Mobility" if d["workouts"] and all(bank.get(i, {}).get("sport") == icu.MOBILITY for i in d["workouts"]) else ""
+    return " ".join(filter(None, [f"{d['day']}'s", what, "Session"])) + (f" ({', '.join(whole)})" if whole else "")
 
 
 # ── writing Records ──────────────────────────────────────────────────────
@@ -1436,9 +1577,11 @@ def commit(paths, message):
 # ── command line ─────────────────────────────────────────────────────────
 USAGE = """Usage:
   planner.py draft --level light|normal|push [--unavailable Tue,Wed] [--start YYYY-MM-DD]
+                   [--after-illness]
 
 Prints a drafted week, and writes nothing. It reads profile.md, weeks/ and bank/ in athlete/,
-or in $ATHLETE_DIR when that is set. --start is a Monday: the coming one if left out."""
+or in $ATHLETE_DIR when that is set. --start is a Monday: the coming one if left out.
+--after-illness makes the first training day an easy one."""
 
 
 def draft_text(plan, bank):
@@ -1466,7 +1609,7 @@ def draft_text(plan, bank):
     return "\n".join(out)
 
 
-def cmd_draft(level, unavailable="", start=None):
+def cmd_draft(level, unavailable="", start=None, after_illness=False):
     profile, bank, records = load_profile(), icu.load_bank(), load_records()
     try:
         start = dt.date.fromisoformat(start) if start else target_week(records)
@@ -1477,18 +1620,18 @@ def cmd_draft(level, unavailable="", start=None):
     records = [r for r in records if r["start"] < start]
     state = read_state(records, profile, bank)
     away = [d.strip() for d in unavailable.split(",") if d.strip()]
-    plan = draft(profile, bank, state, records, level, away, start)
+    plan = draft(profile, bank, state, records, level, away, start, after_illness)
     print(draft_text(plan, {**bank, **icu.other_workouts(profile)}))
 
 
 def main(argv):
-    args = argv[2:]
+    args = [a for a in argv[2:] if a != "--after-illness"]
     options = dict(zip(args[::2], args[1::2]))
     if argv[1:2] != ["draft"] or len(args) % 2 or "--level" not in options \
             or set(options) - {"--level", "--unavailable", "--start"}:
         sys.exit(USAGE)
     try:
-        cmd_draft(**{k[2:]: v for k, v in options.items()})
+        cmd_draft(**{k[2:]: v for k, v in options.items()}, after_illness="--after-illness" in argv)
     except icu.ProfileError as e:
         sys.exit(f"Athlete Profile problem: {e}")
     except icu.BankError as e:

@@ -64,7 +64,8 @@ Why this Level, what life looks like this week, any Load Warning and how it was 
 - `Done`, filled at the Review:
   - `✓` done
   - `✓ 6` a Quality Session done, with its effort (1–10)
-  - `~` partly done
+  - `✓ 8 (2 cut)` the same, with how many reps were cut short. Written only when some were
+  - `~` partly done, or `~ (2 cut)` for a Quality Session with reps cut short
   - `✗` missed
   - `↔ run` an Endurance Session swapped for its Alternative, naming the sport (`↔ run`, `↔ swim`, `↔ ride`)
 
@@ -73,7 +74,7 @@ Why this Level, what life looks like this week, any Load Warning and how it was 
 **Review.** Filled at the next Check-in:
 - rides come from intervals.icu (completion and time);
 - runs, swims, strength, mobility and walks are what you report;
-- the effort for each Quality Session is asked for then.
+- the effort for each Quality Session, and any reps cut short, are asked for then.
 
 **Next.** The state carried into the following Check-in:
 - the current step on each Ladder, grouped by sport (`ride: ss-2 · th-3 · vo2-2`), after applying the climb rules in `bank/README.md`;
