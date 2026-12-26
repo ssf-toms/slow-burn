@@ -56,8 +56,8 @@ export function burn(view, jump) {
   }));
 }
 
-/** A day that opens. `body` is what shows inside when it's open. */
-export function dayCard(d, { open, toggle, warnings, body }) {
+/** A day that opens. `body` is what shows inside when it's open, `extra` what always shows. */
+export function dayCard(d, { open, toggle, warnings, body, extra }) {
   return h("li", { class: `day k-${d.look}` },
     h("button", { type: "button", class: "dayhead", id: `day-${d.day}`, "aria-expanded": String(open), on: { click: toggle } },
       h("span", { class: "d" }, d.day, h("small", null, d.dateText)),
@@ -65,5 +65,6 @@ export function dayCard(d, { open, toggle, warnings, body }) {
       h("span", { class: "open" }, open ? "Close" : "Open", hidden(` ${d.name}`))),
     d.reason ? h("p", { class: "why" }, h("b", null, "Why: "), d.reason) : null,
     warnings.map((w) => h("p", { class: "daywarn" }, h("b", null, w.error ? "Can't be saved: " : "Warning: "), w.text)),
+    extra,
     open ? h("div", { class: "body" }, body()) : null);
 }

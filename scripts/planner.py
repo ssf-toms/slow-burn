@@ -18,7 +18,7 @@ and docs/week-records.md. Change a rule there and here in the same commit.
   move(plan, day, to, profile, bank)     a Session moved to another day, and what that changes
   open_record(path)                      a Week Record with the version a save needs
   save_checkin(plan, bank, profile, review)
-  save_adjustment(path, version, days, changes, reason, bank, profile)
+  save_adjustment(path, version, days, changes, reason, bank, profile, today)
 
 `planner.py draft --level normal` prints a draft and writes nothing.
 
@@ -1315,6 +1315,10 @@ class RecordChanged(icu.PlanError):
         self.path = path
 
 
+class DayPassed(icu.PlanError):
+    """An Adjustment would change a day that has passed, or one with a Done value."""
+
+
 def record_path(week):
     return icu.athlete_dir() / "weeks" / f"{week}.md"
 
@@ -1354,16 +1358,26 @@ def save_checkin(plan, bank, profile, review=None):
         return saved([w[0] for w in writes], f"Check-in {week}: {plan['level'].capitalize()}")
 
 
-def save_adjustment(path, version, days, changes, reason, bank, profile):
+def can_change(d, today):
+    """Whether an Adjustment may still change a day of a saved Plan."""
+    return d["date"] >= today and not d["done"]
+
+
+def save_adjustment(path, version, days, changes, reason, bank, profile, today):
     """Change the rows of a Record's Plan that differ from `days`, log `changes`, and commit.
 
     `days` is the whole week as it is now. `changes` are (date, text), one for each line under
-    Adjustments. `reason` is the few words for the commit."""
+    Adjustments. `reason` is the few words for the commit. DayPassed if a day before `today`
+    would change, or one that has a Done value or would get one: that's the Review's to write."""
     path = Path(path)
     with SAVING:
         text = read_version(path, version)
         week, old = icu.parse_week(path)[0]["week"], icu.parse_week(path)[1]
-        cells = {new["day"]: plan_cells(new) for was, new in zip(old, days) if plan_row(was) != plan_row(new)}
+        changed = [(was, new) for was, new in zip(old, days) if plan_row(was) != plan_row(new)]
+        for was, new in changed:
+            if new["done"] or not can_change(was, today):
+                raise DayPassed(f"{was['day']} can't be changed any more.")
+        cells = {new["day"]: plan_cells(new) for _was, new in changed}
         text = append_adjustments(edit_plan(text, cells), [
             f"- {dt.date.fromisoformat(str(date)):%m-%d}: {' '.join(what.split())}" for date, what in changes])
         write_all([(path, version, text, lambda new: check_plan(new, days, bank, profile))])

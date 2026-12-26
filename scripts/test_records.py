@@ -8,6 +8,7 @@ import copy
 import datetime as dt
 import io
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -79,7 +80,7 @@ class Records(unittest.TestCase):
     def adjust(self, days, changes=(("2026-11-06", "too tired → rest"),), reason="tired", **kw):
         kw.setdefault("version", planner.open_record(self.last)["version"])
         return planner.save_adjustment(self.last, kw["version"], days, changes, reason,
-                                       self.bank, self.profile)
+                                       self.bank, self.profile, kw.get("today", dt.date(2026, 11, 2)))
 
     def leftovers(self):
         return [p.name for p in (self.dir / "weeks").iterdir() if p.suffix != ".md"]
@@ -261,6 +262,23 @@ class Adjustment(Records):
         self.adjust(self.days(), [("2026-11-01", "walked")])
         line = "- 10-28: ran instead of riding (sunny) → run-easy-8-10\n"
         self.assertEqual(self.text(self.last), before.replace(line, line + "- 11-01: walked\n"))
+
+    def test_a_day_that_has_passed_or_has_a_done_value_never_changes(self):
+        text = self.text(self.last)
+        self.last.write_text(re.sub(r"(\| Sat .*\|)[^|]*\|$", r"\1 ✓ |", text, flags=re.M), encoding="utf-8")
+        before, friday = self.last.read_bytes(), dt.date(2026, 11, 6)
+        for day, change in ((3, dict(session="Quality", workouts=["th-2"])), (5, dict(session="Quality", workouts=["th-2"])),
+                            (3, dict(done="✓")), (4, dict(done="✓")), (6, dict(addon=["bird-dog", "dead-bug"], done="✓"))):
+            with self.subTest(day=day, change=change):
+                days = self.days()
+                days[day].update(change)
+                with self.assertRaises(planner.DayPassed):
+                    self.adjust(days, today=friday)
+                self.assertEqual(self.last.read_bytes(), before)
+        days = self.days()
+        days[4].update(session="Recovery", workouts=[])  # today itself still can
+        self.adjust(days, today=friday)
+        self.assertEqual(self.days(), days)
 
     def test_an_error_or_a_changed_file_stops_it(self):
         days, before = self.days(), self.last.read_bytes()

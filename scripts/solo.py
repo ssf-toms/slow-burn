@@ -26,9 +26,10 @@ from pathlib import Path
 
 import icu
 import planner
+import solo_adjust
 import solo_checkin
 
-MODULES = (solo_checkin,)
+MODULES = (solo_checkin, solo_adjust)
 HOST = "127.0.0.1"
 PORT = 8765
 PAGE = Path(__file__).resolve().parent / "solo"
@@ -68,7 +69,9 @@ def problem(e):
     if isinstance(e, planner.RecordExists):
         return 409, "exists", "This week already has a plan, saved from somewhere else."
     if isinstance(e, planner.RecordChanged):
-        return 409, "changed", "Last week's Record was changed somewhere else after you opened this page."
+        return 409, "changed", "A saved week was changed somewhere else after you opened this page."
+    if isinstance(e, planner.DayPassed):
+        return 409, "passed", str(e)
     if isinstance(e, icu.ApiError):
         return 502, "intervals", str(e)
     if isinstance(e, icu.ProfileError):
