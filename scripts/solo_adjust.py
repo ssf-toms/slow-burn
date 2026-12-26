@@ -70,6 +70,15 @@ class Adjustment:
         return d
 
     # ── what changed ──
+    def state(self, records):
+        """The state the week was planned from, without a sport whose steps the Records don't show:
+        its hard Sessions aren't offered then."""
+        try:
+            return planner.read_state(records, self.profile, self.bank)
+        except planner.StepsUnclear as e:
+            state = planner.read_state(records, self.profile, self.bank, dict.fromkeys(e.sports, "new"))
+            return {s: here for s, here in state.items() if s not in e.sports}
+
     def changes(self):
         """What's different from the saved plan, in day order, as {day, days, text, log}: `text`
         in plain words, `log` for the Record. Two days that changed places are one change."""
@@ -242,8 +251,7 @@ def swaps(body, today):
     records = [r for r in planner.load_records() if r["start"] < a.record["start"]]
     old = dict(old, workouts=[i for i in old["workouts"] if i in a.bank], addon=[i for i in old["addon"] if i in a.bank])
     plan = dict(a.plan, days=[old if d["day"] == old["day"] else d for d in a.plan["days"]])
-    options = planner.swaps(plan, old["day"], a.profile, icu.load_bank(),
-                            planner.read_state(records, a.profile, a.bank), records)
+    options = planner.swaps(plan, old["day"], a.profile, icu.load_bank(), a.state(records), records)
     out = []
     for o in options:
         row = dict(o["row"], reason=f"You chose this instead of {solo_week.day_title(old, a.bank)}. {o['row']['reason']}".strip())

@@ -82,16 +82,40 @@ class ReadState(Planner):
                 self.assertIn(why, str(cm.exception))
                 self.assertIn("2026-W45", str(cm.exception))
 
-    def test_a_two_slot_rotation_cannot_be_on_sweet_spot(self):
+    def test_a_rotating_ladder_the_new_slots_leave_out_becomes_the_first_of_the_new_ones(self):
         line = "- Ladders: ride: ss-2 · th-3 · vo2-2 · ride → sweet-spot"
-        with self.assertRaisesRegex(planner.StateError, "sweet-spot"):
-            self.read(line)
-        self.assertEqual(self.read(line + " · run: run-tempo-1 · run-th-1 · run-vo2-1 · run → tempo",
-                                   BOTH)["ride"]["rotating"], "sweet-spot")
+        both = self.read(line + " · run: run-tempo-1 · run-th-1 · run-vo2-1 · run → tempo", BOTH)
+        self.assertEqual(both["ride"]["rotating"], "sweet-spot")
+        self.assertNotIn("changed", both["ride"])
+        alone = self.read(line)["ride"]  # run isn't Primary any more, so ride has both slots
+        self.assertEqual((alone["rotating"], alone["changed"]), ("threshold", "rotation"))
+        self.assertEqual(alone["steps"], {"sweet-spot": 2, "threshold": 3, "vo2max": 2})
 
-    def test_an_empty_next_is_an_error_not_a_fresh_start(self):
-        with self.assertRaisesRegex(planner.StateError, "2026-W45.*no Ladders line"):
-            self.read("")
+    def test_without_a_ladders_line_a_sport_no_record_has_had_starts_fresh(self):
+        rows = {"Tue": ("Strength", "kb-row, kb-swing, push-up", "✓"), "Thu": ("Endurance", "end-ride-60", "✓")}
+        ride = planner.read_state([record(self, rows)], RIDER, self.bank)["ride"]
+        self.assertEqual((ride["steps"]["threshold"], ride["rotating"], ride["changed"]), (2, "threshold", "new"))
+
+    def test_a_missing_ladders_line_is_not_a_fresh_start_when_the_sport_was_there_before(self):
+        easy = record(self, {"Tue": ("Endurance", "end-ride-60", "✓")})
+        hard = record(self, {"Tue": ("Quality", "th-3", "✓ 6")}, week=44)
+        for records in ([record(self, {"Tue": ("Quality", "th-3", "✓ 6")})], [hard, easy],
+                        [record(self, {"Tue": ("Test", "ftp-ramp-test, test-spin", "✓")})],
+                        [record(self, next_lines=RIDE_NEXT, week=44), easy]):
+            with self.assertRaisesRegex(planner.StepsUnclear, "2026-W45.*ride") as cm:
+                planner.read_state(records, RIDER, self.bank)
+            self.assertEqual(cm.exception.sports, ["ride"])
+        run = {"Thu": ("Quality", "run-tempo-2", "✓ 6")}  # a line that leaves out a sport the week had
+        with self.assertRaises(planner.StepsUnclear) as cm:
+            planner.read_state([record(self, run, RIDE_NEXT)], BOTH, self.bank)
+        self.assertEqual(cm.exception.sports, ["run"])
+
+    def test_the_athlete_chooses_where_an_unclear_sport_starts(self):
+        records = [record(self, {"Tue": ("Quality", "th-3", "✓ 6")})]
+        ride = planner.read_state(records, RIDER, self.bank, {"ride": "experienced", "run": "new"})["ride"]
+        self.assertEqual((ride["steps"]["threshold"], ride["rotating"], ride["changed"]), (3, "threshold", "chosen"))
+        self.assertEqual(planner.read_state([record(self, next_lines=RIDE_NEXT)], RIDER, self.bank,
+                                            {"ride": "new"})["ride"]["steps"]["threshold"], 3)  # it's clear: no choice
 
     def test_a_sport_that_became_primary_since_starts_from_its_experience(self):
         s = self.read("- Ladders: ride: ss-3 · th-3 · vo2-3 · ride → vo2max", BOTH)

@@ -5,7 +5,8 @@ A request holds what the person has said so far. Each part can be left out until
   target    the ISO week being planned, as /api/start gave it
   last      {week, version} of the last Record, as /api/start gave it
   answers   screen 1: done {day: {mark, effort, cut, sport}}, feel, ftp, pace
-  choices   screen 2: level, away [day, ...], ill, ladders ("keep" or "drop")
+  choices   screen 2: level, away [day, ...], ill, ladders ("keep" or "drop"), start {sport:
+            experience}, where a sport's steps start when the Records don't say
   days      screen 3: the seven rows, from the `row` of each day
 """
 import datetime as dt
@@ -47,7 +48,8 @@ class Checkin:
             path = planner.record_path(self.last["week"])
             self.version = planner.file_version(path)
             self.old_lines = review_lines(path)
-            self.reviewed = bool(self.last["next"]) if planner.ladder_sports(self.profile) else bool(self.old_lines)
+            self.reviewed = bool(self.last["next"]) or bool(self.old_lines) and (
+                not planner.ladder_sports(self.profile) or all(d["done"] or not d["workouts"] for d in self.last["days"]))
         said = body.get("last")
         if said is not None:
             self.version = part(body, "last", dict).get("version")
@@ -81,6 +83,9 @@ class Checkin:
         self.level, self.away = choices.get("level"), part(choices, "away", list)
         self.ill, self.drop = choices.get("ill") is True, choices.get("ladders") == "drop"
         if self.level not in (None, *icu.ROUNDS) or not all(d in icu.DAYS for d in self.away):
+            raise icu.PlanError("The page sent a choice that can't be read. Reload it.")
+        self.start_at = part(choices, "start", dict)
+        if not all(s in planner.LADDERS and e in planner.STARTING_STEP for s, e in self.start_at.items()):
             raise icu.PlanError("The page sent a choice that can't be read. Reload it.")
 
     # ── last week ──
@@ -126,15 +131,35 @@ class Checkin:
         return dict(self.last, days=days)
 
     def before(self):
-        """The state last week was planned from."""
-        return planner.read_state(self.records[:-1], self.profile, self.bank)
+        """The state the last Next block gives: after last week when that's looked back at, else
+        the one last week was planned from."""
+        return planner.read_state(self.read_from(), self.profile, self.bank, self.start_at)
+
+    def read_from(self):
+        return self.records if self.reviewed else self.records[:-1]
+
+    def profile_changes(self):
+        """What a changed profile does to the Ladders: (sentences, the sports whose starting steps
+        the person has to choose). A line that can't be read is left for the draft to name."""
+        records, unclear = self.read_from(), []
+        try:
+            try:
+                state = planner.read_state(records, self.profile, self.bank)
+            except planner.StepsUnclear as e:
+                unclear = e.sports
+                state = planner.read_state(records, self.profile, self.bank, dict.fromkeys(unclear, "new"))
+        except planner.StateError:
+            return [], []
+        return changed_words({s: here for s, here in state.items() if s not in unclear}), unclear
 
     def state(self):
         """The state to plan from, after last week's answers."""
-        if not self.last:
-            return planner.read_state([], self.profile, self.bank)
-        state = (planner.read_state(self.records, self.profile, self.bank) if self.reviewed
-                 else planner.next_state(self.counted(), self.before(), self.bank))
+        try:
+            state = self.before()
+        except planner.StepsUnclear as e:
+            raise icu.PlanError(f"First choose where your hard {listed(f'{s}s' for s in e.sports)} should start.") from None
+        if self.last and not self.reviewed:
+            state = planner.next_state(self.counted(), state, self.bank)
         if self.drop and self.weeks_without():
             state = {s: dict(here, failed={}, steps={
                 l: planner.moved(self.bank, l, step, -1) for l, step in here["steps"].items()})
@@ -197,6 +222,18 @@ class Checkin:
 
     def view(self, plan):
         return solo_week.week_view(plan, self.bank, self.updated_profile(), self.away, self.ill)
+
+
+def changed_words(state):
+    """What a changed profile did to each sport's Ladders, in plain words."""
+    out = []
+    for sport, here in state.items():
+        turns = " and ".join(planner.LADDER_NAMES[l] for l in here["cycle"])
+        said = {"new": f"Hard {sport}s are new in your plan, so they start at the step for the experience in your profile.",
+                "rotation": f"You have another number of hard {sport}s a week now, so the first one takes turns between {turns}.",
+                "chosen": f"Hard {sport}s start at the step you chose, because your earlier weeks don't say which one you were on."}
+        out += [said[here["changed"]]] if here.get("changed") else []
+    return out
 
 
 LOAD_WORDS = {
@@ -324,7 +361,10 @@ def review(body, today):
 
 def effort_messages(c):
     """{day: what a Quality Session's answer does to its Ladder}, from planner's own state."""
-    after, out = planner.next_state(c.counted(), c.before(), c.bank), {}
+    try:
+        after, out = planner.next_state(c.counted(), c.before(), c.bank), {}
+    except planner.StepsUnclear:  # chosen on the next screen
+        return {}
     for d in c.last["days"]:
         w, a = c.quality(d), c.done.get(d["day"])
         if not w or not a or a["mark"] == "missed" or a["mark"] == "done" and not a["effort"]:
@@ -358,7 +398,8 @@ def choices(body, today):
     """Screen 2: the three Levels, which one to recommend, and why."""
     c = Checkin(body, today)
     level, why = c.recommended()
-    return dict(recommended=level, why=why, loadWarning=any(w["status"] == planner.TRIGGERED for w in c.warnings()),
+    changed, unclear = c.profile_changes()
+    return dict(changed=changed, unclear=unclear, recommended=level, why=why, loadWarning=any(w["status"] == planner.TRIGGERED for w in c.warnings()),
                 levels=[dict(id=l, name=l.capitalize(), text=level_text(c, l)) for l in icu.ROUNDS],
                 weeksWithout=c.weeks_without(), lastDates=solo_week.dates_text(c.last["start"]) if c.last else None,
                 ladders=bool(planner.ladder_sports(c.profile)))
@@ -512,9 +553,12 @@ def save(body, today):
 
 def last_review(c):
     """What planner.save_checkin writes into last week's Record, or None when it's all there."""
-    if not c.last or c.reviewed and not (c.drop and c.weeks_without()):
+    if not c.last:
         return None
     out = dict(path=planner.record_path(c.last["week"]), version=c.version, state=c.state())
+    # Steps this week starts from that the Next block doesn't have yet go in it.
+    if c.reviewed and not (c.drop and c.weeks_without()) and not changed_words(out["state"]):
+        return None
     dropped = [f"After {c.weeks_without()} week{'' if c.weeks_without() == 1 else 's'} without a plan, every "
                "Ladder drops one step"] if c.drop and c.weeks_without() and out["state"] else []
     if c.reviewed:  # only the Next block changes, and its free notes move up
@@ -581,6 +625,7 @@ def reasoning(c, plan, changed):
         n = c.weeks_without()
         out.append(f"{n} week{'' if n == 1 else 's'} without a plan before this one"
                    + (f": the Ladder steps {'drop by one' if c.drop else 'stay'}." if c.state() else "."))
+    out += changed_words(c.state())
     if c.away:
         out.append(f"Unavailable: {listed(d for d in icu.DAYS if d in c.away)}.")
     if c.ill:

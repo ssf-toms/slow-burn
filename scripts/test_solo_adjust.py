@@ -116,6 +116,12 @@ class Changing(Adjusting):
         self.assertEqual([c["day"] for c in view["changes"]], ["Wed"])
         self.post("/api/adjust/swaps", {**body, "day": "Tue"}, status=409)
 
+    def test_swaps_are_offered_when_the_records_cannot_say_where_the_steps_are(self):
+        path = self.dir / "weeks" / "2026-W43.md"
+        path.write_text(path.read_text(encoding="utf-8").partition("## Next")[0], encoding="utf-8")
+        body, _ = self.open()
+        self.assertTrue(self.post("/api/adjust/swaps", {**body, "day": "Thu"})["options"])
+
     def test_an_easy_session_can_become_its_alternative(self):
         body, view = self.open()
         days = self.by_day(view)

@@ -80,6 +80,13 @@ Why this Level, what life looks like this week, any Load Warning and how it was 
 - the current step on each Ladder, grouped by sport (`ride: ss-2 · th-3 · vo2-2`), after applying the climb rules in `bank/README.md`;
 - which Ladder the rotating Quality slot uses next (the first Quality day for the maintainer: `Tue → vo2max`). It can name the sport instead of the day (`ride → vo2max`), as the solo page does. With two sports that have Ladders, name the sport.
 
+**After a profile change,** the last Next block may not fit the profile any more:
+- **A sport became Primary since:** the Ladders line names every Primary sport with Ladders, so a sport it leaves out wasn't Primary then. It starts from the starting state below. The same goes when there's no Ladders line at all and no Record has a Quality Session, a test or a Ladder step for the sport.
+- **The Record can't show which it is:** the Ladders line is missing though an earlier week had that sport's Ladders, or it leaves out a sport that week had a Quality Session or test for. The line may have been forgotten, so don't start over silently: say so, and let the athlete choose the starting steps.
+- **The rotating slot goes through other Ladders now** (picking rule 1 in `bank/README.md`, because the sport has another number of slots) and the one the line names isn't among them: use the first of the new ones.
+
+Tell the athlete what changed, and say it in the week's Reasoning. A line that's there but can't be read is still an error to put right, not a fresh start.
+
 Older Records also carry a "Last FTP test" or "Last run test" line. It isn't needed any more, because tests happen only when the athlete asks: ignore it, and don't copy it forward.
 
 **Profile changes.** When the Athlete Profile changes (new Equipment, a Sport Tier moved, regenerated Week Templates), say so in that week's Reasoning, so the Records explain why the plan's shape changed.

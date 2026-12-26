@@ -28,6 +28,8 @@ export default function plan() {
     h("p", null, `${S.opened.target.dates}.`),
     first ? h("p", null, "This is your first week with Slow Burn. Answer two questions and you get a plan you can still change.") : null,
     c.weeksWithout ? away(c) : null,
+    c.changed.length ? note("", h("p", null, h("b", null, "Your profile changed")), h("ul", null, c.changed.map((t) => h("li", null, t)))) : null,
+    c.unclear.map(startAt),
     h("fieldset", null, h("legend", null, h("h2", null, "Any days you can't train?")),
       h("p", null, "Tap the days that are out: work, travel, family. Your plan is built around them."),
       h("div", { class: "days7" }, DAYS.map(([d, name], i) => {
@@ -71,6 +73,14 @@ function away(c) {
       h("div", { class: "picks" },
         pick("ladders", "keep", S.ladders === "keep", "Where I left off", () => choose({ ladders: "keep" })),
         pick("ladders", "drop", S.ladders === "drop", "One step easier", () => choose({ ladders: "drop" })))) : null);
+}
+
+/** The saved weeks don't say which step this sport is on. */
+function startAt(sport) {
+  return h("fieldset", null, h("legend", null, h("h2", null, `Where should your hard ${sport}s start?`)),
+    h("p", null, `You've had hard ${sport}s before, but your saved weeks don't say which `, term("ladder"), " you're on now. If you're not sure, choose the easier one."),
+    h("div", { class: "picks" }, [["new", "Step 1, the easiest"], ["some", "Step 2"], ["experienced", "Step 3"]].map(([k, text]) =>
+      pick(`start-${sport}`, k, S.start[sport] === k, text, () => choose({ start: { ...S.start, [sport]: k } })))));
 }
 
 function next() {

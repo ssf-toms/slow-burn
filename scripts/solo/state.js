@@ -3,13 +3,13 @@
 import { ask } from "./api.js";
 import { openNow } from "./adjust.js";
 
-const KEPT = ["done", "feel", "ftp", "pace", "skip", "level", "away", "ill", "ladders", "days", "drafted", "drawn", "gaps", "notes"];
+const KEPT = ["done", "feel", "ftp", "pace", "skip", "level", "away", "ill", "ladders", "start", "days", "drafted", "drawn", "gaps", "notes"];
 const STORE = "slow-burn-checkin";
 const fresh = () => ({
   opened: null,
   done: {}, feel: "", ftp: "", pace: "", skip: false,       // screen 1
   rides: null, review: { messages: {}, unanswered: [], tested: [] },
-  level: null, away: [], ill: false, ladders: "keep", choices: null,  // screen 2
+  level: null, away: [], ill: false, ladders: "keep", start: {}, choices: null,  // screen 2
   days: null, drafted: null, drawn: "", gaps: [], notes: "", view: null,  // screen 3: the rows now, and as drafted
   open: null, box: null, undo: null,
   saved: null, said: {},                                    // screen 4: the saved week, and what each output said
@@ -25,13 +25,13 @@ export const request = (more) => ({
   target: S.opened.target.week,
   last: S.opened.last && { week: S.opened.last.week, version: S.opened.last.version },
   answers: { done: S.done, feel: S.feel, ftp: S.ftp, pace: S.pace },
-  choices: { level: level(), away: S.away, ill: S.ill, ladders: S.ladders },
+  choices: { level: level(), away: S.away, ill: S.ill, ladders: S.ladders, start: S.start },
   ...(S.days ? { days: S.days } : {}),
   ...more,
 });
 
 /** What the draft depends on: when it changes, the week is planned again. */
-export const inputs = () => JSON.stringify([S.done, S.ftp, S.pace, level(), [...S.away].sort(), S.ill, S.ladders]);
+export const inputs = () => JSON.stringify([S.done, S.ftp, S.pace, level(), [...S.away].sort(), S.ill, S.ladders, S.start]);
 export const drawn = () => Boolean(S.days) && S.drawn === inputs();
 export const changedDays = () => (S.days || []).filter((d, i) => JSON.stringify(d) !== JSON.stringify(S.drafted[i])).length;
 

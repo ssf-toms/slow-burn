@@ -208,7 +208,7 @@ The Core `pt` Workout (`kind: pt`, `sport: pt`) is retired too, with the `pt` ti
 1. **Quality pairing:** applies to each Primary sport that has Ladders (ride and run), using the Quality slots the Week Template gives it (generation rule 2 in `docs/planning-rules.md`):
    - **Two slots** (the only such sport): the first Quality day of the week alternates week to week between the **Threshold** and **VO2max** Ladders. The second is always **Sweet Spot**. In the maintainer's template that's Tuesday and Thursday.
    - **One slot** (two or three such sports): the slot rotates week to week, Sweet Spot → Threshold → VO2max.
-   - **When the rotation moves on:** only after its Session was done. A missed or partly done Session, or a Light week, leaves it where it was.
+   - **When the rotation moves on:** only after its Session was done. A missed or partly done Session, or a Light week, leaves it where it was. If a profile change leaves the Ladder it's on out of the slot's rotation, it starts at the first one of the new rotation.
    - **Light week:** the one Quality slot is either Endurance or one Sweet Spot Workout a step *below* your current step.
    - **Run:** run Tempo plays Sweet Spot's role, so a run's two-slot pattern is Threshold or VO2max, then Tempo; its one-slot rotation is Tempo → Threshold → VO2max; and a Light run slot is Endurance or a Tempo step below.
 2. **Climbing:**

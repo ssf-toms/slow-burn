@@ -5,7 +5,8 @@ The prose defines the rules: bank/README.md ("picking rule N"), docs/planning-ru
 and docs/week-records.md. Change a rule there and here in the same commit.
 
   read_record(path)                      a Week Record as data
-  read_state(records, profile, bank)     the state after the last Record, from its Next block
+  read_state(records, profile, bank, chosen)
+                                         the state after the last Record, from its Next block
   read_done(text), done_text(done)       a Done cell as data, and back
   next_state(record, state, bank)        the state after a reviewed week
   load_warnings(records, fitness, profile)
@@ -28,6 +29,7 @@ The state maps each Primary sport with Ladders to:
             Quality slots (the second slot is always Sweet Spot or Tempo), three when it has one
   rotating  the Ladder the rotating slot uses next
   failed    {ladder: failed attempts in a row on the current step}, zeros left out
+  changed   only after a profile change: what it did to the sport's Ladders (read_state)
 Ladder names are the Bank's `ladder` values (sweet-spot, run-tempo, ...).
 """
 import datetime as dt
@@ -57,6 +59,14 @@ OLD_NEXT_LINES = re.compile(r"(Last (FTP|run) test\b|(Strength|Add-on)\s*→)", 
 
 class StateError(icu.PlanError):
     """Something in a Record can't be read or is missing: ask the athlete, don't guess."""
+
+
+class StepsUnclear(StateError):
+    """The Records don't show where the Ladders of these `sports` are: let the athlete choose."""
+    def __init__(self, week, sports):
+        super().__init__(f"{week}, Next: no Ladders line for {' or '.join(sports)}, though an earlier week had hard "
+                         "Sessions or steps for it. Write the line, or choose its starting steps on the solo page")
+        self.sports = sports
 
 
 # ── reading Records ──────────────────────────────────────────────────────
@@ -121,10 +131,11 @@ def rotation_cycle(sport, profile):
     return LADDERS[sport][1:] if two_slots else LADDERS[sport]
 
 
-def starting_sport(sport, profile, bank):
-    """Before a sport has any history: the starting steps (picking rule 3), and the rotating
-    slot on its first Ladder (docs/week-records.md, last paragraph)."""
-    step = STARTING_STEP.get(profile.get("experience"))
+def starting_sport(sport, profile, bank, experience=None):
+    """Before a sport has any history: the starting steps (picking rule 3) for `experience`, the
+    profile's if left out, and the rotating slot on its first Ladder (docs/week-records.md, last
+    paragraph)."""
+    step = STARTING_STEP.get(experience or profile.get("experience"))
     if step is None:
         raise icu.ProfileError(f"`experience` must be one of {', '.join(STARTING_STEP)}: "
                                "it sets the starting Ladder steps")
@@ -174,8 +185,15 @@ def read_ladders_line(text, bank):
     return out
 
 
+def ladder_ids(line, bank):
+    """The Ladder steps a line of text names, by Workout ID."""
+    return [t for t in re.findall(r"[\w-]+", line) if bank.get(t, {}).get("kind") == "quality"]
+
+
 def read_next(record, profile, bank):
-    """{sport: {steps, rotating}} from a Record's Next block (docs/week-records.md, "Next")."""
+    """{sport: {steps, rotating}} from a Record's Next block (docs/week-records.md, "Next"). A
+    sport the block doesn't mention is left out. A `rotating` Ladder may be one that the
+    profile's slots don't go through any more."""
     def unreadable(line, why):
         return StateError(f"{record['week']}, Next: can't read \"{line}\": {why}")
     found, line_of = {}, {}
@@ -184,7 +202,7 @@ def read_next(record, profile, bank):
             continue
         m = re.match(r"Ladders:\s*(.*)", line)
         if not m:  # free notes are fine, unless they seem to carry state
-            steps = [t for t in re.findall(r"[\w-]+", line) if bank.get(t, {}).get("kind") == "quality"]
+            steps = ladder_ids(line, bank)
             if steps or "→" in line:
                 raise unreadable(line, f"it mentions {', '.join(steps) or '→'} "
                                        "but doesn't start with `Ladders:`")
@@ -198,8 +216,6 @@ def read_next(record, profile, bank):
                 raise unreadable(line, f"{sport} is on an earlier line too")
             found[sport], line_of[sport] = here, line
     sports = ladder_sports(profile)
-    if sports and not found:
-        raise StateError(f"{record['week']}, Next: no Ladders line")
     for sport in (s for s in sports if s in found):
         here, line = found[sport], line_of[sport]
         missing = [l for l in LADDERS[sport] if l not in here["steps"]]
@@ -207,25 +223,48 @@ def read_next(record, profile, bank):
             raise unreadable(line, f"no {', '.join(missing)} step")
         if not here["rotating"]:
             raise unreadable(line, f"it doesn't say which Ladder the rotating {sport} slot uses next")
-        cycle = rotation_cycle(sport, profile)
-        if here["rotating"] not in cycle:
-            raise unreadable(line, f"the rotating {sport} slot goes between {' and '.join(cycle)} "
-                                   f"in this profile, not {here['rotating']}")
-    return {s: found[s] for s in sports if s in found}
+    return found
 
 
-def read_state(records, profile, bank):
+def had_ladders(record, sport, bank):
+    """Whether a Record shows that the sport was Primary: a Quality or Test Session in its Plan, or
+    a step in its Next block. A Quality Workout the Bank has lost could be any sport's."""
+    planned = [(d, bank.get(i)) for d in record["days"] for i in d["workouts"]]
+    return any(d["session"] == "Quality" if w is None else w["sport"] == sport and w["kind"] in ("quality", "test")
+               for d, w in planned) or any(bank[i]["sport"] == sport for line in record["next"] for i in ladder_ids(line, bank))
+
+
+def read_state(records, profile, bank, chosen=None):
     """The state after the last of `records` (oldest first), read from its Next block. Earlier
-    ones only show failed attempts in a row, so pass a few months of them. With no Records it's the starting state, as it is for a sport that became Primary since."""
+    ones show failed attempts in a row, and whether a sport was Primary before: pass them all.
+    With no Records it's the starting state.
+
+    When the profile changed since (docs/week-records.md, "After a profile change"), a sport's
+    `changed` says what that did: "new", it became Primary and has the starting state; "rotation",
+    the rotating slot goes through other Ladders now. If a sport is missing from the Next block but
+    may have been Primary already, that's StepsUnclear, unless `chosen` has where the athlete wants
+    it to start, {sport: experience}: then it's "chosen"."""
     found = read_next(records[-1], profile, bank) if records else {}
-    state = {}
+    state, unclear = {}, []
     for sport in ladder_sports(profile):
         if sport not in found:
-            state[sport] = starting_sport(sport, profile, bank)
+            # A Ladders line names every sport that was Primary, so with one only its own week counts.
+            if any(had_ladders(r, sport, bank) for r in (records[-1:] if found else records)):
+                start = (chosen or {}).get(sport)
+                if start is None:
+                    unclear.append(sport)
+                    continue
+                state[sport] = dict(starting_sport(sport, profile, bank, start), changed="chosen")
+            else:
+                state[sport] = dict(starting_sport(sport, profile, bank), **({"changed": "new"} if records else {}))
             continue
+        cycle = rotation_cycle(sport, profile)
         failed = {l: failed_in_a_row(records, l, step, bank) for l, step in found[sport]["steps"].items()}
-        state[sport] = dict(found[sport], cycle=rotation_cycle(sport, profile),
-                            failed={l: n for l, n in failed.items() if n})
+        state[sport] = dict(found[sport], cycle=cycle, failed={l: n for l, n in failed.items() if n})
+        if found[sport]["rotating"] not in cycle:
+            state[sport].update(rotating=cycle[0], changed="rotation")
+    if unclear:
+        raise StepsUnclear(records[-1]["week"], unclear)
     return state
 
 

@@ -610,6 +610,71 @@ class NoLadders(Planning):
         self.assertTrue(self.post("/api/start")["last"]["reviewed"])
 
 
+class ProfileChanged(Planning):
+    """The triathlete's profile, after a week planned with another one."""
+    today = dt.date(2026, 11, 8)
+
+    def records(self):
+        """A week of strength and mobility, looked back at: no sport had Ladders then."""
+        self.last = self.unreviewed("profile-home-2026-W45.md", "2026-W45.md")
+        text = re.sub(r"(?m)^(\| (?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) .*\|)[^|]*\|$", r"\1 ✓ |", self.last.read_text(encoding="utf-8"))
+        self.last.write_text(text.partition("## Review")[0].rstrip() + "\n\n## Review\n\n- Reported: all of it\n\n## Next\n",
+                             encoding="utf-8")
+
+    def next_line(self, line):
+        text = self.last.read_text(encoding="utf-8")
+        self.last.write_text(text[:text.index("## Next")] + f"## Next\n\n- Ladders: {line}\n", encoding="utf-8")
+
+    def test_a_sport_that_became_primary_starts_from_the_starting_steps_and_the_page_says_so(self):
+        got = self.post("/api/choices", self.said(done={}))
+        self.assertEqual(got["unclear"], [])
+        self.assertIn("Hard rides are new in your plan", got["changed"][0])
+        body, view = self.draft(done={})
+        self.assertEqual(view["days"][1]["row"]["workouts"], ["ss-2"])
+        self.post("/api/save", body)
+        self.assertIn("Hard rides are new in your plan", (self.dir / "weeks" / "2026-W46.md").read_text(encoding="utf-8"))
+        self.assertIn("- Ladders: ride: ss-2 · th-2 · vo2-2 · ride → sweet-spot", self.last.read_text(encoding="utf-8"))
+        self.assertEqual(self.post("/api/adjust/open")["week"], "2026-W45")
+
+    def test_a_rotation_that_goes_through_other_ladders_now_is_explained(self):
+        profile = self.dir / "profile.md"
+        profile.write_text(re.sub(r"(?m)^  run: primary$", "  run: secondary", profile.read_text(encoding="utf-8"))
+                           .replace("Quality: run", "Quality: ride"), encoding="utf-8")
+        self.next_line("ride: ss-3 · th-3 · vo2-3 · ride → sweet-spot · run: run-tempo-2 · run-th-2 · run-vo2-2 · run → tempo")
+        got = self.post("/api/choices", self.said(done={}))
+        self.assertIn("takes turns between Threshold and VO2max", got["changed"][0])
+        _, view = self.draft(done={})
+        self.assertEqual([d["row"]["workouts"] for d in view["days"] if d["session"] == "Quality"], [["th-3"], ["ss-3"]])
+
+    def test_when_the_records_cannot_say_where_the_steps_are_the_person_chooses(self):
+        text = self.last.read_text(encoding="utf-8")
+        self.last.write_text(re.sub(r"\| Tue \|.*", "| Tue | 11-03 | Quality | th-3 | | ✓ 6 |", text), encoding="utf-8")
+        said = self.said(done={})
+        self.assertEqual(self.post("/api/choices", said)["unclear"], ["ride"])
+        self.assertIn("where your hard rides should start", self.post("/api/draft", said, status=422)["error"])
+        body, view = self.draft(done={}, start={"ride": "experienced"})
+        self.assertEqual(view["days"][1]["row"]["workouts"], ["ss-3"])
+        self.post("/api/draft", self.said(done={}, start={"ride": "expert"}), status=422)
+        self.post("/api/save", body)
+        self.today = dt.date(2026, 11, 15)
+        self.assertEqual(self.post("/api/choices", self.said(done={}))["unclear"], [])  # the choice was kept
+
+    def test_looking_back_works_before_the_steps_are_chosen(self):
+        self.unreviewed("2026-W44.md")
+        self.last.unlink()
+        self.earlier("2026-W43", "2026-10-19")
+        path = self.dir / "weeks" / "2026-W43.md"
+        path.write_text(path.read_text(encoding="utf-8").partition("## Next")[0], encoding="utf-8")
+        self.today = SUNDAY
+        got = self.post("/api/review", self.said())
+        self.assertEqual((got["messages"], got["unanswered"]), ({}, []))
+        self.assertEqual(self.post("/api/choices", self.said())["unclear"], ["ride", "run"])
+
+    def test_a_line_that_cannot_be_read_still_stops_the_draft(self):
+        self.next_line("ride: ss-2 · th-99 · vo2-2 · ride → sweet-spot")
+        self.assertIn("th-99", self.post("/api/draft", self.said(done={}), status=422)["error"])
+
+
 class Pushing(Planning):
     """Nothing real is ever sent: icu.call is a stub."""
     def connect(self):
