@@ -204,6 +204,16 @@ class Review(Records):
             "run: run-tempo-2 · run-th-2 · run-vo2-2 · run → tempo\n\n## Notes\nkeep\tthis"
             ).replace("\n", "\r\n"))
 
+    def test_the_reviews_own_text_stays_and_lines_go_after_it(self):
+        head = self.text(self.last).rstrip()
+        for own, gap in (("A line of mine", "\n"), ("- mine\n    more  ", ""), ("| a |\n|---|", "\n")):
+            with self.subTest(own):
+                self.last.write_text(f"{head}\n\n## Review\n\n{own}\n\n## Next\n\n- old\n", encoding="utf-8")
+                (self.dir / "weeks" / "2026-W46.md").unlink(missing_ok=True)
+                self.checkin(review=self.review())
+                self.assertIn(f"## Review\n\n{own}\n{gap}- Rides (intervals.icu): none\n- Felt fine\n\n## Next\n",
+                              self.text(self.last))
+
     def test_the_next_check_in_reads_the_state_back(self):
         review = self.review()
         review["state"]["ride"].update(steps={"sweet-spot": 3, "threshold": 1, "vo2max": 4}, rotating="vo2max")

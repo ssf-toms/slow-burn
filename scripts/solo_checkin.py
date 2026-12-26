@@ -48,8 +48,7 @@ class Checkin:
         if self.last:
             path = planner.record_path(self.last["week"])
             self.version = planner.file_version(path)
-            self.old_lines = review_lines(path)
-            self.reviewed = bool(self.last["next"]) or bool(self.old_lines) and (
+            self.reviewed = bool(self.last["next"]) or has_review(path) and (
                 not planner.ladder_sports(self.profile) or all(d["done"] or not d["workouts"] for d in self.last["days"]))
         said = body.get("last")
         if said is not None:
@@ -294,11 +293,11 @@ def new_pace(value):
     return f"{m[1]}/km"
 
 
-def review_lines(path):
-    """The lines a Record's Review already has."""
+def has_review(path):
+    """Whether a Record's Review says anything yet."""
     text = path.read_text(encoding="utf-8")
     at = planner.find_section(text, "Review")
-    return [l.strip() for l in re.split(r"^[-*]\s+", text[at[1]:at[2]], flags=re.M) if l.strip()] if at else []
+    return bool(at and text[at[1]:at[2]].strip())
 
 
 # ── the answers ──────────────────────────────────────────────────────────
@@ -586,13 +585,13 @@ def last_review(c):
                "Ladder drops one step"] if c.drop and c.weeks_without() and out["state"] else []
     if c.reviewed:  # only the Next block changes, and its free notes move up
         notes = [l for l in c.last["next"] if not re.match(r"Ladders:", l) and not planner.OLD_NEXT_LINES.match(l)]
-        return dict(out, done={}, lines=c.old_lines + notes + dropped)
+        return dict(out, done={}, lines=notes + dropped)
     done = {day: planner.done_text(a) for day, a in c.done.items()
             if a["mark"] != "swapped" or a["sport"]}
     done.update({d["day"]: "✓" for d in c.last["days"] if d["session"] == "Recovery" and not d["workouts"]
                  and not d["done"] and d["date"] <= c.today})
     feel = " ".join(c.feel.split())[:4000]
-    return dict(out, done=done, lines=c.old_lines + [l for l in (
+    return dict(out, done=done, lines=[l for l in (
         rides_line(c), reported_line(c), ladders_line(c)) if l] + dropped + ([f"How it felt: {feel}"] if feel else []))
 
 

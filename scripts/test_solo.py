@@ -547,6 +547,20 @@ class Saving(Planning):
         self.assertIn("Unavailable: Fri.", text)
         self.assertIn("- Tue: It's VO2max's turn", text)
 
+    def test_what_the_review_already_says_stays_byte_for_byte(self):
+        own = ("## Review\n\nMy own words,  over\ntwo lines.\n\n1. first\n   - nested  \n* star\n\n\n### Later\n\n"
+               "- a\n\n  still a\n")
+        text = self.last.read_text(encoding="utf-8").partition("## Review")[0]
+        for nl in ("\n", "\r\n"):
+            with self.subTest(nl):
+                self.last.write_bytes((text + own).replace("\r\n", "\n").replace("\n", nl).encode())
+                self.path.unlink(missing_ok=True)
+                body, _ = self.draft()
+                self.post("/api/save", body)
+                after = self.last.read_bytes().decode()
+                self.assertIn(own.replace("\n", nl) + f"- Rides: reported by hand{nl}- Reported: ", after)
+                self.assertNotIn("\r\r", after)
+
     def test_a_week_saved_elsewhere_meanwhile_is_not_overwritten(self):
         body, _ = self.draft()
         self.post("/api/save", body)
@@ -583,7 +597,8 @@ class Saving(Planning):
         self.post("/api/save", body)
         self.assertIn("ss-1 · th-2 · vo2-1", planner.read_record(self.last)["next"][0])
         text = self.last.read_text(encoding="utf-8")
-        self.assertIn("- A good week. Thursday's last tempo rep was hard", text)
+        review = (EXAMPLES / "2026-W44.md").read_text(encoding="utf-8").partition("## Review\n")[2].partition("\n\n## Next")[0]
+        self.assertIn("## Review\n" + review + "\n- After 3 weeks without a plan", text)
         self.assertIn("| ✓ 6   |", text)
 
     def test_a_record_already_looked_back_at_stays_as_it_is(self):

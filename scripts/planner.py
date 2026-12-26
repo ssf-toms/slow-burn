@@ -1405,7 +1405,7 @@ def save_checkin(plan, bank, profile, review=None):
     `plan`: level, days (as icu.parse_week gives them), reasoning, and load_warning, either
     None or "<rule>; accepted" or "<rule>; overridden".
     `review`: last week's path and version from open_record; done, {day: Done value}, where a
-    day left out keeps its value; lines, the Review's; and state, from next_state."""
+    day left out keeps its value; lines to add to the Review; and state, from next_state."""
     week = icu.week_id(plan["days"][0]["date"])
     path = record_path(week)
     with SAVING:
@@ -1443,8 +1443,9 @@ def save_adjustment(path, version, days, changes, reason, bank, profile, today):
             if new["done"] or not can_change(was, today):
                 raise DayPassed(f"{was['day']} can't be changed any more.")
         cells = {new["day"]: plan_cells(new) for _was, new in changed}
-        text = append_adjustments(edit_plan(text, cells), [
-            f"- {dt.date.fromisoformat(str(date)):%m-%d}: {' '.join(what.split())}" for date, what in changes])
+        text = add_lines(edit_plan(text, cells), "Adjustments", [
+            f"- {dt.date.fromisoformat(str(date)):%m-%d}: {' '.join(what.split())}" for date, what in changes],
+            before=("Review", "Next"))
         closed = tuple(f"{d['day']}: " for d in old if not can_change(d, today))
         write_all([(path, version, text, lambda new: check_plan(new, days, bank, profile, closed))])
         return saved([path], f"Adjustment {week}: {' '.join(reason.split()) or 'changed'}")
@@ -1505,7 +1506,7 @@ def next_lines(state, bank):
 def filled_review(text, review, bank):
     text = edit_plan(text, {day: [None] * 5 + [done] for day, done in review["done"].items()})
     lines = ["\n  ".join(l.strip() for l in line.splitlines() if l.strip()) for line in review["lines"]]
-    text = put_section(text, "Review", [f"- {l}" for l in lines if l], before=("Next",))
+    text = add_lines(text, "Review", [f"- {l}" for l in lines if l], before=("Next",))
     return put_section(text, "Next", [f"- {l}" for l in next_lines(review["state"], bank)])
 
 
@@ -1558,14 +1559,19 @@ def put_section(text, name, lines, before=()):
     return head + body + (nl + rest if rest else "")
 
 
-def append_adjustments(text, lines):
-    found = find_section(text, "Adjustments")
-    if not lines:
+def add_lines(text, name, lines, before=()):
+    """Add list items at the end of a section. What it has stays as it is, byte for byte."""
+    found, nl = find_section(text, name), newline(text)
+    if found and not lines:
         return text
     if not found or not text[found[1]:found[2]].strip():
-        return put_section(text, "Adjustments", lines, before=("Review", "Next"))
-    last = re.compile(r"[^\r\n]*").match(text, found[1] + len(text[found[1]:found[2]].rstrip())).end()
-    return text[:last] + "".join(newline(text) + l for l in lines) + text[last:]
+        return put_section(text, name, lines, before)
+    body = text[found[1]:found[2]].rstrip()
+    last = re.compile(r"[^\r\n]*").match(text, found[1] + len(body)).end()
+    # After anything but a list, a blank line starts a new one.
+    in_list = re.match(r"\s|[-*+] |\d+[.)] ", body.splitlines()[-1])
+    lines = [l.replace("\r\n", "\n").replace("\n", nl) for l in lines]
+    return text[:last] + ("" if in_list else nl) + "".join(nl + l for l in lines) + text[last:]
 
 
 # checking, writing and committing
