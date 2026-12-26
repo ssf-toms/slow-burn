@@ -2,6 +2,7 @@
 id: open-book
 name: "Open book"
 pattern: mobility
+area: thoracic spine
 equipment: [bodyweight]
 reps: "8/side"
 ---

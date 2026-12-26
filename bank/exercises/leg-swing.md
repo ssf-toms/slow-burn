@@ -2,6 +2,7 @@
 id: leg-swing
 name: "Leg swings"
 pattern: mobility
+area: hips
 equipment: [bodyweight]
 reps: "10/side"
 ---

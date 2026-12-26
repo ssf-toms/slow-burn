@@ -2,6 +2,7 @@
 id: thread-the-needle
 name: "Thread the needle"
 pattern: mobility
+area: thoracic spine
 equipment: [bodyweight]
 reps: "6/side"
 ---

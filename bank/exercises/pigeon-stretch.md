@@ -2,6 +2,7 @@
 id: pigeon-stretch
 name: "Pigeon stretch"
 pattern: mobility
+area: hips
 equipment: [bodyweight]
 hold: "45 s/side"
 ---

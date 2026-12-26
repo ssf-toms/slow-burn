@@ -2,6 +2,7 @@
 id: worlds-greatest-stretch
 name: "World's greatest stretch"
 pattern: mobility
+area: hips
 equipment: [bodyweight]
 reps: "5/side"
 ---

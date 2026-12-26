@@ -2,6 +2,7 @@
 id: ankle-knee-to-wall
 name: "Knee-to-wall ankle rock"
 pattern: mobility
+area: ankles
 equipment: [bodyweight]
 reps: "10/side"
 ---

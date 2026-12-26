@@ -2,6 +2,7 @@
 id: deep-squat-hold
 name: "Deep squat hold"
 pattern: mobility
+area: hips
 equipment: [bodyweight]
 hold: "45 s"
 ---

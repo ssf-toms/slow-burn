@@ -47,6 +47,7 @@ An Exercise is recognised by its folder alone: every file in an `exercises/` fol
 | `id` | lowercase, dashes | The name used in Week Records. Same as the file name. |
 | `name` | string | How the move is listed in the pushed note. |
 | `pattern` | `squat` \| `hinge` \| `push` \| `pull` \| `carry` \| `core` \| `mobility` | The movement pattern, for balancing the week (picking rule 6). |
+| `area` | `hips` \| `thoracic spine` \| `ankles` \| `hamstrings` \| `shoulders` | `mobility` Exercises only: what it loosens, so a week can cover all five (picking rule 9). Required in the Core Bank, optional in a Personal Exercise. |
 | `equipment` | list of tags | As for Workouts: every tag must be at the day's Place. Band moves that need a door or post to pull against also carry `band-anchor`. |
 | `reps` or `hold` | string, e.g. `"10"`, `"8/side"`, `"30 s"` | The amount per round. Exactly one of the two. |
 
@@ -73,6 +74,7 @@ This folder is the **Core Bank**. The athlete's own **Personal Workouts and Exer
 Every Bank file, Core or Personal, must pass the mechanical checks, or `icu.py` refuses to load the Bank and names the file. Run `python3 scripts/icu.py check-bank` to check them:
 - the required fields are present: `id`, `name`, `kind`, `sport`, `duration_min`, `equipment` and `delivery` for a Workout; `id`, `name`, `pattern`, `equipment` and exactly one of `reps` or `hold` for an Exercise;
 - `kind`, `sport`, `pattern` and `delivery` take the values in the tables above, and every `equipment` tag is a known one;
+- `area` is a known one, only on a `mobility` Exercise, and every Core `mobility` Exercise has one;
 - `id` is the file name;
 - a `delivery: workout` file has an `intervals` block, and a `quality` Workout has `ladder` and `step`;
 - every `alternative` is in the Bank.

@@ -2,6 +2,7 @@
 id: band-hamstring-stretch
 name: "Band hamstring stretch"
 pattern: mobility
+area: hamstrings
 equipment: [bands]
 hold: "45 s/side"
 ---

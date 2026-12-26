@@ -2,6 +2,7 @@
 id: hamstring-fold
 name: "Half-kneeling hamstring stretch"
 pattern: mobility
+area: hamstrings
 equipment: [bodyweight]
 hold: "45 s/side"
 ---

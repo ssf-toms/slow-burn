@@ -2,6 +2,7 @@
 id: calf-stretch
 name: "Wall calf stretch"
 pattern: mobility
+area: ankles
 equipment: [bodyweight]
 hold: "45 s/side"
 ---

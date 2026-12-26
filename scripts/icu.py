@@ -56,6 +56,7 @@ KINDS = {"quality", "endurance", "mobility", "recovery", "test"}
 SPORTS = {"ride", "run", "swim", "walk", "strength", "mobility"}
 DELIVERIES = {"workout", "note"}
 PATTERNS = {"squat", "hinge", "push", "pull", "carry", "core", "mobility"}
+AREAS = ("hips", "thoracic spine", "ankles", "hamstrings", "shoulders")  # mobility Exercises
 EQUIPMENT_TAGS = {"bodyweight", "bands", "band-anchor", "kettlebell", "dumbbells", "barbell",
                   "bench", "cable", "pull-up-bar", "machines", "smart-trainer", "pool", "hr-strap"}
 
@@ -258,7 +259,7 @@ def placeholder(pace):
     return "{" + pace + "}"
 
 
-def file_problems(fm, body, exercise):
+def file_problems(fm, body, exercise, core=False):
     """The mechanical checks on one Bank file's frontmatter (ADR 0005)."""
     if not exercise and "pattern" in fm:
         return ["has a pattern, so it's an Exercise: Exercises go in exercises/"]
@@ -266,8 +267,12 @@ def file_problems(fm, body, exercise):
     problems = [f"missing {f}" for f in required if f not in fm]
     if exercise and ("reps" in fm) == ("hold" in fm):
         problems.append("needs exactly one of reps or hold")
+    if "area" in fm and fm.get("pattern") != MOBILITY:
+        problems.append("only a mobility Exercise has an area")
+    elif core and exercise and fm.get("pattern") == MOBILITY and "area" not in fm:
+        problems.append("missing area")
     for field, known in (("kind", KINDS), ("sport", SPORTS), ("delivery", DELIVERIES),
-                         ("pattern", PATTERNS)):
+                         ("pattern", PATTERNS), ("area", AREAS)):
         if field in fm and fm[field] not in known:
             problems.append(f"unknown {field} {fm[field]!r} (known: {', '.join(sorted(known))})")
     tags = fm.get("equipment")
@@ -297,7 +302,7 @@ def load_bank(bank_dir=None, personal_dir=None):
             problems.append(f"{here}: {e}")
             continue
         exercise = p.parent.name == "exercises"
-        found = file_problems(fm, body, exercise)
+        found = file_problems(fm, body, exercise, origin == "core")
         if "id" in fm and fm["id"] != p.stem:
             found.append(f"id {fm['id']} doesn't match the file name {p.name}")
         problems += [f"{here}: {x}" for x in found]
