@@ -9,6 +9,9 @@ and docs/week-records.md. Change a rule there and here in the same commit.
   read_done(text)                        a Done cell as data
   next_state(record, state, bank)        the state after a reviewed week
   load_warnings(records, fitness, profile)
+  open_record(path)                      a Week Record with the version a save needs
+  save_checkin(plan, bank, profile, review)
+  save_adjustment(path, version, days, changes, reason, bank, profile)
 
 The state maps each Primary sport with Ladders to:
   steps     {ladder: current step}
@@ -19,7 +22,12 @@ The state maps each Primary sport with Ladders to:
 Ladder names are the Bank's `ladder` values (sweet-spot, run-tempo, ...).
 """
 import datetime as dt
+import hashlib
+import os
 import re
+import shutil
+import subprocess
+import threading
 from pathlib import Path
 
 import icu
@@ -347,3 +355,300 @@ def load_warnings(records, fitness, profile):
 def days_between(first, last):
     """Days from one ISO date to another."""
     return (dt.date.fromisoformat(last) - dt.date.fromisoformat(first)).days
+
+
+# ── writing Records ──────────────────────────────────────────────────────
+# Both saves check everything, reading each file back, before they replace anything. They
+# return {paths, note}: the files written, and why they weren't committed, or None.
+PLAN_COLUMNS = ("Day", "Date", "Session", "Workout", "Add-on", "Done")
+ROW_FIELDS = ("day", "date", "session", "place", "workouts", "addon", "extend", "done")
+LOAD_WARNING = re.compile(r"(2 push weeks|3 normal\+ weeks|form <= -20|ramp > 6); (accepted|overridden)")
+GIT_TIMEOUT = 30  # seconds: a commit hook or a signing prompt must not hang a save
+SAVING = threading.Lock()  # the page's server may get the same save twice at once
+
+
+class RecordExists(icu.PlanError):
+    """The week already has a Record, at `path`: open it as an Adjustment."""
+    def __init__(self, path):
+        super().__init__(f"{path.name} already exists: change it with an Adjustment")
+        self.path = path
+
+
+class RecordChanged(icu.PlanError):
+    """The Record at `path` isn't the version that was opened: offer to reload it."""
+    def __init__(self, path):
+        super().__init__(f"{path.name} changed since it was opened: reload it")
+        self.path = path
+
+
+def record_path(week):
+    return icu.athlete_dir() / "weeks" / f"{week}.md"
+
+
+def file_version(path):
+    """What tells one content of a file from another, or None when there's no file."""
+    return hashlib.sha256(path.read_bytes()).hexdigest() if path.exists() else None
+
+
+def open_record(path):
+    """read_record, plus its `path` and the `version` to give back when saving."""
+    path = Path(path)
+    version = file_version(path)  # first, so a change while reading is noticed at the save
+    return dict(read_record(path), path=path, version=version)
+
+
+def save_checkin(plan, bank, profile, review=None):
+    """Write the coming week's Record and fill in last week's, then commit both.
+
+    `plan`: level, days (as icu.parse_week gives them), reasoning, and load_warning, either
+    None or "<rule>; accepted" or "<rule>; overridden".
+    `review`: last week's path and version from open_record; done, {day: Done value}, where a
+    day left out keeps its value; lines, the Review's; and state, from next_state."""
+    week = icu.week_id(plan["days"][0]["date"])
+    path = record_path(week)
+    with SAVING:
+        if path.exists():
+            raise RecordExists(path)
+        writes = []
+        if review:  # first, so a crash between the two can't leave last week without its Review
+            last = Path(review["path"])
+            text = filled_review(read_version(last, review["version"]), review, bank)
+            writes.append((last, review["version"], text, lambda new: check_review(last, new, review, profile, bank)))
+        writes.append((path, None, new_record(week, plan, profile),
+                       lambda new: check_plan(new, plan["days"], bank, profile)))
+        write_all(writes)
+        return saved([w[0] for w in writes], f"Check-in {week}: {plan['level'].capitalize()}")
+
+
+def save_adjustment(path, version, days, changes, reason, bank, profile):
+    """Change the rows of a Record's Plan that differ from `days`, log `changes`, and commit.
+
+    `days` is the whole week as it is now. `changes` are (date, text), one for each line under
+    Adjustments. `reason` is the few words for the commit."""
+    path = Path(path)
+    with SAVING:
+        text = read_version(path, version)
+        week, old = icu.parse_week(path)[0]["week"], icu.parse_week(path)[1]
+        cells = {new["day"]: plan_cells(new) for was, new in zip(old, days) if plan_row(was) != plan_row(new)}
+        text = append_adjustments(edit_plan(text, cells), [
+            f"- {dt.date.fromisoformat(str(date)):%m-%d}: {' '.join(what.split())}" for date, what in changes])
+        write_all([(path, version, text, lambda new: check_plan(new, days, bank, profile))])
+        return saved([path], f"Adjustment {week}: {' '.join(reason.split()) or 'changed'}")
+
+
+# building the text
+def plan_row(d):
+    """The fields of a day that its Plan row holds, whatever else the day carries."""
+    row = {f: d.get(f) for f in ROW_FIELDS}
+    return dict(row, place=row["place"] or None, done=row["done"] or "",
+                extend=tuple(row["extend"]) if row["extend"] else None,
+                workouts=list(row["workouts"] or []), addon=list(row["addon"] or []))
+
+
+def plan_cells(d):
+    """A day as the six cells of its Plan row: what icu.parse_week reads back."""
+    d = plan_row(d)
+    wid, minutes = d["extend"] or (None, None)
+    workouts = [f"{i} +{minutes}" if i == wid else i for i in d["workouts"]]
+    return [d["day"], f"{d['date']:%m-%d}", d["session"] + (f" @{d['place']}" if d["place"] else ""),
+            ", ".join(workouts), ", ".join(d["addon"]), d["done"]]
+
+
+def plan_table(days):
+    rows = [list(PLAN_COLUMNS)] + [plan_cells(d) for d in days]
+    widths = [max(map(len, column)) for column in zip(*rows)]
+    lines = ["| " + " | ".join(c.ljust(w) for c, w in zip(row, widths)) + " |" for row in rows]
+    return "\n".join([lines[0], "|" + "|".join("-" * (w + 2) for w in widths) + "|", *lines[1:]])
+
+
+def new_record(week, plan, profile):
+    level, warning = plan["level"], plan.get("load_warning")
+    if level not in icu.ROUNDS:
+        raise icu.PlanError(f"unknown level {level!r}")
+    if warning and not LOAD_WARNING.fullmatch(warning):
+        raise icu.PlanError(f"load_warning {warning!r} isn't a rule, then accepted or overridden")
+    fields = [f"week: {week}", f"start: {plan['days'][0]['date']}", f"level: {level}",
+              f'load_warning: "{warning}"' if warning else "load_warning: none"]
+    if "ride" in (profile.get("tiers") or {}) and profile.get("ftp"):
+        fields.append(f"ftp: {profile['ftp']}")
+    # A typed line starting with # would read as a heading, and so as a part of the Record.
+    reasoning = re.sub(r"^(?=#)", r"\\", "\n".join(plan["reasoning"].strip().splitlines()), flags=re.M)
+    return "\n".join(["---", *fields, "---", "", f"# {week} · {level.capitalize()}", "", "## Plan", "",
+                      plan_table(plan["days"]), "", "## Reasoning", "",
+                      *([reasoning, ""] if reasoning else []), "## Adjustments", "", "## Review", ""])
+
+
+def next_lines(state, bank):
+    """The Next block's lines for a state (docs/week-records.md, "Next"); none without Ladders."""
+    parts = []
+    for sport, here in state.items():
+        steps = [ladder_steps(bank, ladder)[here["steps"][ladder]]
+                 for ladder in sorted(here["steps"], key=lambda l: (LADDERS[sport] + (l,)).index(l))]
+        parts += [f"{sport}: {steps[0]}", *steps[1:], f"{sport} → {here['rotating'].replace('run-', '', 1)}"]
+    return ["Ladders: " + " · ".join(parts)] if parts else []
+
+
+def filled_review(text, review, bank):
+    text = edit_plan(text, {day: [None] * 5 + [done] for day, done in review["done"].items()})
+    lines = ["\n  ".join(l.strip() for l in line.splitlines() if l.strip()) for line in review["lines"]]
+    text = put_section(text, "Review", [f"- {l}" for l in lines if l], before=("Next",))
+    return put_section(text, "Next", [f"- {l}" for l in next_lines(review["state"], bank)])
+
+
+# editing a Record's text, leaving the rest as it was
+def newline(text):
+    return "\r\n" if "\r\n" in text else "\n"
+
+
+def edit_plan(text, cells):
+    """`cells` maps a day to its row's six cells, None for one to leave alone."""
+    table = re.search(r"## Plan\r?\n(.*?)(\r?\n## |\Z)", text, re.S)  # as icu.parse_week finds it
+    lines = table.group(1).split("\n")
+    for n in [n for n, l in enumerate(lines) if l.startswith("|")][2:]:
+        row = lines[n].rstrip("\r")
+        parts = row.split("|")
+        for i, value in enumerate(cells.get(parts[1].strip()) or [], start=1):
+            if value is None or parts[i].strip() == value:
+                continue
+            parts[i] = f" {value} ".ljust(len(parts[i]))
+            if i == len(parts) - 1:  # a row may end without its last |
+                parts[i] = parts[i].rstrip()
+        lines[n] = "|".join(parts) + lines[n][len(row):]
+    return text[:table.start(1)] + "\n".join(lines) + text[table.end(1):]
+
+
+def find_section(text, name):
+    """Where a `## <name>` section's heading starts, its body starts and its body ends."""
+    head = re.search(rf"^## {name}[ \t]*\r?(\n|\Z)", text, re.M)
+    if not head:
+        return None
+    after = re.compile(r"^## ", re.M).search(text, head.end())
+    return head.start(), head.end(), after.start() if after else len(text)
+
+
+def put_section(text, name, lines, before=()):
+    """Make `lines` the body of a section. One that's missing goes ahead of the first of
+    `before` there is, or at the end."""
+    nl = newline(text)
+    found = find_section(text, name)
+    if found:
+        head, rest = text[:found[1]], text[found[2]:]
+        head += "" if head.endswith("\n") else nl
+    else:
+        at = next((s[0] for s in (find_section(text, b) for b in before) if s), len(text))
+        head, rest = text[:at], text[at:]
+        head += "" if head.endswith("\n") else nl
+        head += "" if re.search(r"\n\r?\n\Z", head) else nl
+        head += f"## {name}{nl}"
+    body = nl + nl.join(lines).replace("\r\n", "\n").replace("\n", nl) + nl if lines else ""
+    return head + body + (nl + rest if rest else "")
+
+
+def append_adjustments(text, lines):
+    found = find_section(text, "Adjustments")
+    if not lines:
+        return text
+    if not found or not text[found[1]:found[2]].strip():
+        return put_section(text, "Adjustments", lines, before=("Review", "Next"))
+    last = re.compile(r"[^\r\n]*").match(text, found[1] + len(text[found[1]:found[2]].rstrip())).end()
+    return text[:last] + "".join(newline(text) + l for l in lines) + text[last:]
+
+
+# checking, writing and committing
+def read_version(path, version):
+    """A Record's text with its line endings, if it's still the version that was opened."""
+    data = path.read_bytes() if path.exists() else None
+    if data is None or hashlib.sha256(data).hexdigest() != version:
+        raise RecordChanged(path)
+    return data.decode("utf-8")
+
+
+def check_rows(path, days):
+    """The Record at `path` must read back as `days`; its frontmatter and days."""
+    fm, read = icu.parse_week(path)
+    for got, want in zip(read, days):
+        if plan_row(got) != plan_row(want):
+            raise icu.PlanError(f"{want['day']}: the row wouldn't read back the same")
+    return fm, read
+
+
+def check_plan(path, days, bank, profile):
+    _events, errors, _warnings = icu.check_week(*check_rows(path, days), bank, profile)
+    if errors:
+        raise icu.PlanProblems(errors)
+
+
+def check_review(old, path, review, profile, bank):
+    days = [dict(d, done=review["done"].get(d["day"], d["done"])) for d in icu.parse_week(old)[1]]
+    for d in days:
+        if d["day"] in review["done"]:
+            try:
+                read_done(d["done"])
+            except StateError as e:
+                raise StateError(f"{d['day']}: {e}") from None
+    check_rows(path, days)
+    record = read_record(path)
+    if record["next"] != next_lines(review["state"], bank):
+        raise icu.PlanError(f"{record['week']}: the Next block wouldn't read back the same")
+    read_next(record, profile, bank)  # StateError if the next Check-in couldn't carry on
+
+
+def write_all(writes):
+    """Write (path, version, text, check) to temporary files, check each, then replace, so a
+    crash can't leave half a Record. A `version` of None is a new file."""
+    staged = []
+    try:
+        for path, _version, text, check in writes:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            temp = path.with_name(f".{path.name}.tmp")
+            staged.append(temp)
+            with open(temp, "wb") as f:
+                f.write(text.encode("utf-8"))
+                f.flush()
+                os.fsync(f.fileno())
+            if path.exists():
+                shutil.copymode(path, temp)
+            check(temp)
+        for path, version, _text, _check in writes:
+            if file_version(path) != version:
+                raise RecordChanged(path) if version else RecordExists(path)
+        for temp, (path, *_rest) in zip(staged, writes):
+            os.replace(temp, os.path.realpath(path))
+    finally:
+        for temp in staged:
+            temp.unlink(missing_ok=True)
+
+
+def saved(paths, message):
+    note = commit(paths, message)
+    return dict(paths=paths, note=f"Saved, but not added to the history: {note}." if note else None)
+
+
+def commit(paths, message):
+    """Commit just these files in the athlete folder's own repo. Why it couldn't, or None."""
+    folder = icu.athlete_dir()
+    # Look before running git: on a Mac without it, the command opens an installer.
+    if not (folder / ".git").exists():
+        return f"{folder} isn't a git repo"
+    env = {k: v for k, v in os.environ.items() if k not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")}
+    env.update(GIT_TERMINAL_PROMPT="0", GIT_CEILING_DIRECTORIES=os.path.realpath(folder.parent))
+
+    def git(*args):
+        r = subprocess.run(["git", "-C", str(folder), *args], env=env, stdin=subprocess.DEVNULL,
+                           capture_output=True, encoding="utf-8", errors="replace", timeout=GIT_TIMEOUT)
+        if r.returncode:
+            said = (r.stderr.strip() or r.stdout.strip() or f"git {args[0]} failed").splitlines()
+            raise OSError(said[0])
+        return r.stdout
+    try:
+        files = [os.path.relpath(p, folder) for p in paths]
+        git("add", "--", *files)
+        if git("status", "--porcelain", "--", *files):
+            git("commit", "--quiet", "--only", "-m", message, "--", *files)
+    except FileNotFoundError:
+        return "git isn't installed"
+    except subprocess.TimeoutExpired:
+        return "git took too long"
+    except OSError as e:
+        return str(e)
+    return None
