@@ -1063,7 +1063,7 @@ class ApiKey(unittest.TestCase):
 
     def test_no_key_exits_with_a_message_that_leaks_nothing(self):
         message = ("No intervals.icu API key. Paste it into .intervals-key at the repo root "
-                   "(see /setup step 5), or set INTERVALS_API_KEY.")
+                   "(see docs/intervals-icu.md), or set INTERVALS_API_KEY.")
         for content in (None, "", " \r\n"):
             if content is not None:
                 self.key_file(content)

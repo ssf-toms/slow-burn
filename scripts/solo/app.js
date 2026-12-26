@@ -2,6 +2,7 @@
 // screens/ whose default export builds its elements from the state.
 import { button, h, link } from "./dom.js";
 import { S, drawn, findRides, keep, open } from "./state.js";
+import connect from "./screens/connect.js";
 import done from "./screens/done.js";
 import last from "./screens/last.js";
 import plan from "./screens/plan.js";
@@ -10,7 +11,8 @@ import week from "./screens/week.js";
 
 // `step`: its name in the steps at the top. `ready`: whether it can be opened now.
 const SCREENS = {
-  setup: { build: setup, ready: () => S.opened.problem === "no-profile" },
+  setup: { build: setup, ready: () => true },
+  connect: { build: connect, ready: () => true },
   last: { build: last, step: "Last week", ready: () => !S.opened.problem && !S.saved && Boolean(S.opened.last) },
   plan: { build: plan, step: "This week", ready: () => !S.opened.problem && !S.saved },
   week: { build: week, step: "Your week", ready: () => Boolean(S.saved) || (!S.opened.problem && drawn()) },
@@ -19,8 +21,8 @@ const SCREENS = {
 const main = document.getElementById("main"), toastBar = document.getElementById("toast");
 let busy = false;
 
-/** The screen to start on: the first that's ready, or a saved week's last one. */
-const first = () => (S.saved ? "done" : Object.keys(SCREENS).find((s) => SCREENS[s].ready()));
+/** The screen to start on: Setup without a profile, else the first step that's ready, or a saved week's last one. */
+const first = () => (S.saved ? "done" : S.opened.problem ? "setup" : Object.keys(SCREENS).find((s) => SCREENS[s].step && SCREENS[s].ready()));
 const current = () => {
   const name = location.hash.slice(1);
   return Object.hasOwn(SCREENS, name) && SCREENS[name].ready() ? name : first();
@@ -30,7 +32,8 @@ const current = () => {
 export function render(focus) {
   keep();
   const at = document.activeElement, id = at?.id, caret = at?.matches?.("textarea, input[type=text]") ? [at.selectionStart, at.selectionEnd] : null;
-  const name = S.opened && current();
+  // A profile the Check-in can't read may still open in Setup.
+  const name = S.opened ? current() : ["#setup", "#connect"].includes(location.hash) ? location.hash.slice(1) : null;
   main.setAttribute("aria-busy", String(busy));
   main.replaceChildren(...[errorNote(), name && SCREENS[name].build()].flat(Infinity).filter(Boolean));
   document.getElementById("steps").replaceChildren(...(name && SCREENS[name].step ? steps(name) : []));
@@ -55,7 +58,8 @@ function errorNote() {
   return h("div", { class: "note bad", id: "error", role: "alert", tabindex: "-1" },
     h("p", null, h("b", null, S.error.message)),
     S.error.code === "changed" ? h("p", null, "Nothing was saved. Read it again to go on: your answers are kept.") : null,
-    again ? link(S.error.code === "exists" ? "Open the saved week" : "Read it again", () => start()) : null);
+    again ? link(S.error.code === "exists" ? "Open the saved week" : "Read it again", () => start()) : null,
+    S.error.code === "profile" ? link("Open your profile", () => go("setup")) : null);
 }
 
 /** Go to a screen, at its top. */

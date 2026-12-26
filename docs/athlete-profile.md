@@ -1,6 +1,6 @@
 # Athlete Profile
 
-The lasting description of the person being planned for (see `GLOSSARY.md`). Setup writes it and the Check-in and Adjustment skills read it. It lives at `athlete/profile.md` in the private `athlete/` repo, next to `athlete/weeks/` and the Personal Workouts and Exercises in `athlete/bank/`. `examples/profile.md`, `examples/profile-home.md` and `examples/profile-gym.md` (two Places) show three complete, invented profiles.
+The lasting description of the person being planned for (see `GLOSSARY.md`). Setup writes it, guided or on the solo page, and the Check-in and Adjustment skills read it. It lives at `athlete/profile.md` in the private `athlete/` repo, next to `athlete/weeks/` and the Personal Workouts and Exercises in `athlete/bank/`. `examples/profile.md`, `examples/profile-home.md`, `examples/profile-gym.md` (two Places), `examples/profile-riding.md` and `examples/profile-walks.md` show complete, invented profiles. They're also the starters on the solo page's Setup, which copies them without what belongs to the invented person.
 
 The frontmatter holds the structured fields. The body holds the approved Week Templates and free notes. The templates are generated from the fields at Setup and only change when Setup is run again (ADR 0003). The rules for generating them are in `docs/planning-rules.md`.
 

@@ -11,7 +11,7 @@ Speak in the terms from `GLOSSARY.md`. Read these before step 1:
 - `docs/planning-rules.md`: the rules for generating Week Templates
 - `bank/README.md`: the Workout frontmatter, the Personal part and the Index
 
-`examples/profile.md`, `examples/profile-home.md` and `examples/profile-gym.md` (home plus a weekly gym day) are three finished profiles to model yours on.
+`examples/profile.md`, `examples/profile-home.md`, `examples/profile-gym.md` (home plus a weekly gym day), `examples/profile-riding.md` and `examples/profile-walks.md` (a beginner with only bodyweight) are finished profiles to model yours on.
 
 Ask the user's decisions with the AskUserQuestion tool, recommended option first.
 
@@ -68,34 +68,33 @@ Ask in the order of the Fields table in `docs/athlete-profile.md`, and skip each
 
 ## 5. intervals.icu
 
-First run `python3 scripts/icu.py whoami`. If it prints "authenticated as", skip the account, athlete ID and API key below.
+`docs/intervals-icu.md` has the steps the user does, written for them: account, trainer app and Strava, athlete ID, API key, check, calendar and test. Give them its link, walk them through one section at a time, and do your part below. Wait for them to say a section is done.
 
-1. **Account:** if they have none, give them `https://intervals.icu` to sign up. Then enter any FTP, LTHR and max HR from step 2 at `https://intervals.icu/settings`.
-2. **MyWhoosh,** only if a Place has `smart-trainer` and `setup.sync_verified` isn't `yes`: give them `https://www.mywhoosh.com`. They sign in, open the account's connection settings (look for Connections or Integrations), choose intervals.icu and approve access with the same account. Planned rides sync to MyWhoosh 7 days ahead, and finished rides come back.
-3. **Strava,** unless `setup.strava_connected` is `yes`: give them `https://intervals.icu/settings`, and they check the 3rd party connections section. Tell them not to disconnect it: that can remove imported history. Record the answer in `setup.strava_connected`.
-4. **Athlete ID:** on the same settings page, under Developer Settings at the bottom (it looks like `i12345`). The ID isn't secret, so they can type it in the chat. Set this line in `.env`, keeping any others, and remove an old `INTERVALS_KEYCHAIN_SERVICE` line if there is one:
+First run `python3 scripts/icu.py whoami`. If it prints "authenticated as", skip sections 1, 3 and 4 of the doc.
+
+1. **Account** (section 1): have them enter any FTP, LTHR and max HR from step 2 there.
+2. **MyWhoosh** (section 2): only if a Place has `smart-trainer` and `setup.sync_verified` isn't `yes`.
+3. **Strava** (section 2): skip it if `setup.strava_connected` is `yes`. Record the answer in `setup.strava_connected`.
+4. **Athlete ID** (section 3): it isn't secret, so they can type it in the chat. Set this line in `.env`, keeping any others, and remove an old `INTERVALS_KEYCHAIN_SERVICE` line if there is one:
 
    ```
    INTERVALS_ATHLETE_ID=<id>
    ```
 
-5. **API key:** in Developer Settings they create a key if there's none, and copy it. Create an empty `.intervals-key` at the repo root if it isn't there, and give them its full path. They open that file in any text editor (TextEdit, Notepad, VS Code), paste the key as its only line, and save. Tell them not to paste it into the chat.
-6. **Check:** run `python3 scripts/icu.py whoami`. If it says there's no API key, `.intervals-key` is empty or wasn't saved. If intervals.icu rejected the key, they copy it again from Developer Settings and save the file again. If the IDs disagree, fix `.env` from what it says.
+5. **API key** (section 4): create an empty `.intervals-key` at the repo root if it isn't there, and give them its full path to open. Tell them not to paste the key into the chat.
+6. **Check** (section 5): run `python3 scripts/icu.py whoami` yourself. The doc says what each problem means. If the IDs disagree, fix `.env` from what it says.
 
 **Done when** `whoami` prints "authenticated as" with no mismatch, and `setup.strava_connected` is recorded.
 
 ## 6. Calendar feed
 
-Skip this if `setup.sync_verified` is `yes` and the user didn't ask for it.
-
-1. Give them `https://intervals.icu/calendar`. They click Options → Export Calendar and copy the feed link. It works without a login, so it goes straight into their calendar app, not into the chat.
-2. They subscribe to it in their calendar app (look for "subscribe", "add calendar from URL" or "from internet"), name it Training, and pick the shortest refresh interval offered. In Apple Calendar, for example: File → New Calendar Subscription…, paste, Subscribe. In Google Calendar: Other calendars → + → From URL.
+Skip this if `setup.sync_verified` is `yes` and the user didn't ask for it. Otherwise it's section 6 of the doc. The feed link works without a login, so it goes straight into their calendar app, not into the chat.
 
 **Done when** the user says the Training calendar is subscribed.
 
 ## 7. Test
 
-Skip this if `setup.sync_verified` is `yes` and the user didn't ask for it.
+Skip this if `setup.sync_verified` is `yes` and the user didn't ask for it. It's section 7 of the doc, with you running the commands:
 
 1. Run `python3 scripts/icu.py test-ride <tomorrow>`. It prints the event ID.
 2. Ask them to check that "Setup test (delete me)" is on tomorrow in their calendar, after a refresh, and in the MyWhoosh calendar if they have a smart trainer. It can take a few minutes.

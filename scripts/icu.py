@@ -21,7 +21,7 @@ planning calls the same steps as functions (check_week, prepare_push, send_push,
 fitness): they return data, raise PlanError or ApiError, and can let plan warnings through.
 Credentials: INTERVALS_ATHLETE_ID in .env; the API key in .intervals-key at the repo
 root (gitignored), or INTERVALS_API_KEY in the environment, which wins. The key is
-never read from .env. The /setup skill sets both up.
+never read from .env. Setting both up: docs/intervals-icu.md.
 """
 import base64
 import datetime as dt
@@ -118,7 +118,7 @@ def api_key():
     if key:
         return key
     raise ApiError("No intervals.icu API key. Paste it into .intervals-key at the repo root "
-                   "(see /setup step 5), or set INTERVALS_API_KEY.")
+                   "(see docs/intervals-icu.md), or set INTERVALS_API_KEY.")
 
 
 def call(method, path, body=None, athlete_id=None, /, **query):
