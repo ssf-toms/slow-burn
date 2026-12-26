@@ -349,6 +349,19 @@ class Pushing(Adjusting):
             self.assertNotIn(f"W44-{day}", ids)
         self.assertIn("W44-Sat", ids)
 
+    def test_sending_this_week_again_keeps_check_in_needed_off_a_planned_week(self):
+        needed = "tp-2026-W45-checkin-needed"
+
+        def sent(**changes):
+            self.connect()
+            self.post("/api/push", {"week": "2026-W44", "confirmed": True, **changes})
+            deleted, made = ([e["external_id"] for e in s[2]] for s in self.sent)
+            return needed in deleted, needed in made
+        self.assertEqual(sent(), (False, True))
+        self.unreviewed("profile-2026-W45.md", "2026-W45.md")
+        self.assertEqual(sent(), (True, False))
+        self.assertEqual(sent(**{"from": "2026-10-31"}), (True, False))
+
     def test_a_passed_day_is_never_sent(self):
         self.connect()
         self.post("/api/push", {"week": "2026-W44", "from": "2026-10-26", "confirmed": True})

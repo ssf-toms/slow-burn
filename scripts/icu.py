@@ -847,13 +847,18 @@ def prepare_push(path, from_date=None, allow_warnings=False, today=None):
     if errors:
         raise PlanProblems(errors)
     week = fm["week"]
+    # The reminder for next week is only for a week that has no Record yet.
+    monday = days[0]["date"] + dt.timedelta(days=7)
+    planned = Path(path).with_name(f"{week_id(monday)}.md").exists()
+    needed = ext(week_id(monday), "checkin-needed")
+    events = [e for e in events if not (planned and e["external_id"] == needed)]
     cutoff = dt.date.fromisoformat(str(from_date)) if from_date else None
     if cutoff:
         events = [e for e in events if dt.date.fromisoformat(e["start_date_local"][:10]) >= cutoff]
     keep = {e["external_id"] for e in events}
     stale = [x for x, date in all_ext_ids(week, days[0]["date"]).items()
              if x not in keep and (cutoff is None or date >= cutoff)]
-    stale.append(ext(week, "checkin-needed"))
+    stale += [ext(week, "checkin-needed")] + [needed] * planned
     return dict(week=week, events=events, stale=stale, warnings=warnings)
 
 
