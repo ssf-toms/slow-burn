@@ -48,7 +48,8 @@ class Adjustment:
         """The page's rows. DayPassed when one differs that can't change any more."""
         # An ID the Bank has lost since doesn't stop the page: the week then has an error to show.
         known = {**self.bank, **{i: None for d in self.old for i in icu.row_ids(d) if i not in self.bank}}
-        days = solo_week.read_rows(rows, self.record["start"], known, self.profile)
+        # Nor does a Place the profile has lost.
+        days = solo_week.read_rows(rows, self.record["start"], known, self.profile, {d["place"] for d in self.old if d["place"]})
         for i, (was, new) in enumerate(zip(self.old, days)):
             new["done"] = was["done"]  # the page isn't asked for it
             if not self.can_change(was):
@@ -56,6 +57,10 @@ class Adjustment:
                     raise planner.DayPassed(f"{DAY_NAMES[was['day']]} can't be changed any more.")
                 days[i] = was
         return days
+
+    def at_known_place(self, d):
+        """The day at the default Place, when the profile has lost its own."""
+        return d if d["place"] in (None, *icu.places(self.profile)) else dict(d, place=None)
 
     def can_change(self, d):
         return planner.can_change(d, self.today)
@@ -158,6 +163,7 @@ class Adjustment:
     def alternative(self, d):
         """The row with a day's Alternative in place of its Session, or None. It may be at
         another Place: it's a swap on the day (picking rule 4)."""
+        d = self.at_known_place(d)
         w = self.bank.get(d["workouts"][0]) if len(d["workouts"]) == 1 else None
         week = planner.Week(self.profile, self.bank, {}, [], self.level)
         found = week.alternative(w) if w and w["kind"] == "endurance" else None
@@ -185,8 +191,8 @@ class Adjustment:
         own = [dict(text=solo_week.words(w, self.bank), days=solo_week.problem_days(w), error=False)
                for w in self.own_warnings(self.plan)]
         can = {d["day"] for d in out["days"] if d["open"]}
-        # A warning about a day that has passed is no use any more.
-        warnings = [w for w in out["warnings"] + own if w["error"] or not w["days"] or can & set(w["days"])]
+        # A warning about a day that has passed is no use any more, and an error there stops nothing.
+        warnings = [w for w in out["warnings"] + own if not w["days"] or can & set(w["days"])]
         return dict(out, version=self.record["version"], warnings=warnings, empty=[d for d in out["empty"] if d in can],
                     changes=[{k: c[k] for k in ("day", "days", "text")} for c in self.changes()], lighter=self.lighter())
 
@@ -247,7 +253,8 @@ def week(body, today):
 def swaps(body, today):
     """What could replace a day's Session, best fit first, as at the Check-in."""
     a = Adjustment(body, today)
-    old = a.day(body)
+    was = a.day(body)
+    old = a.at_known_place(was)
     records = [r for r in planner.load_records() if r["start"] < a.record["start"]]
     old = dict(old, workouts=[i for i in old["workouts"] if i in a.bank], addon=[i for i in old["addon"] if i in a.bank])
     plan = dict(a.plan, days=[old if d["day"] == old["day"] else d for d in a.plan["days"]])
@@ -259,7 +266,21 @@ def swaps(body, today):
         out.append(dict(swap_view(a, o["label"], o["row"], old, a.profile), warnings=warnings,
                         row=solo_week.row_out(row), test=row["session"] == "Test"))
     out.sort(key=lambda o: (o["test"], bool(o["warnings"])))  # a test stays last (picking rule 7)
-    return dict(options=[{k: v for k, v in o.items() if k != "test"} for o in out])
+    return dict(options=same_elsewhere(a, was) + [{k: v for k, v in o.items() if k != "test"} for o in out])
+
+
+def same_elsewhere(a, d):
+    """The day as it is, at each Place that has what it needs, when its own has gone."""
+    if a.at_known_place(d) is d or not d["workouts"] or any(i not in a.bank for i in icu.row_ids(d)):
+        return []
+    needs, places = {t for i in icu.row_ids(d) for t in icu.needed_equipment(a.bank[i])}, icu.places(a.profile)
+    view = solo_week.day_view(d, a.bank, a.profile, a.level)
+    out = []
+    for name in (p for p in places if needs <= places[p]):
+        row = dict(d, place=None if name == next(iter(places)) else name)
+        out.append(dict(title=view["title"], summary=view["summary"], note=f"The same, at {name}", warnings=[],
+                        row=solo_week.row_out(row)))
+    return out
 
 
 def moves(body, today):

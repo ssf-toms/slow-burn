@@ -60,7 +60,8 @@ export async function open() {
   Object.assign(S, fresh());
   S.opened = await ask("/api/start");
   if (S.opened.problem) return;
-  S.now = await openNow();
+  // The current week not opening is no reason to keep the Check-in closed.
+  try { S.now = await openNow(); } catch (e) { S.error = e; }
   if (S.opened.target.saved) {
     forget();
     S.saved = await ask("/api/saved", { week: S.opened.target.week });

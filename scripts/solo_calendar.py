@@ -19,7 +19,7 @@ def calendar(body, today):
     path = solo_checkin.record(body)
     monday = icu.parse_week(path)[1][0]["date"]
     # A push deletes "Check-in needed" once the next week is planned. A file can't, so it's left out.
-    events = [e for e in icu.prepare_push(path, allow_warnings=True)["events"]
+    events = [e for e in icu.prepare_push(path, allow_warnings=True, today=today)["events"]
               if not e["external_id"].endswith("-checkin-needed")]
     return dict(name=f"Slow Burn {solo_week.date_text(monday)}.ics",
                 text=ics(events, dt.datetime.now(dt.timezone.utc)))

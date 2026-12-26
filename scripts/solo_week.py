@@ -4,7 +4,7 @@ rows the page sends back. No web code, and no rules of its own: those are in pla
   day_view(d, bank, profile, level)      one day of a Plan, ready to show or print
   week_view(plan, bank, profile, ...)    all seven, and what to think about
   problems(plan, bank, profile, ...)     the week's errors and warnings, each with its days
-  read_rows(rows, start, bank, profile)  the page's rows as planner.py has them, checked
+  read_rows(rows, start, bank, ...)      the page's rows as planner.py has them, checked
   words(text, bank)                      a sentence from planner.py or icu.py in plain words
 
 `plan` is a dict with start, level and days, like planner.draft gives. `bank` includes the
@@ -125,6 +125,8 @@ WORDING = [(re.compile(pattern, re.S), say) for pattern, say in (
         f"Your profile doesn't put {listed(sports.split(' + '))} together on one day."),
     (r"not in Bank: (.+)", lambda name, ids: listed(f"“{i}”" for i in ids.split(", "))
         + (" aren't" if "," in ids else " isn't") + " in the Workout Bank any more."),
+    (r"unknown Place '@(.+)' \(profile places: .*\)", lambda name, place:
+        f"This is planned at “{place}”, which isn't one of the places in your profile any more."),
     (r"Add-on only allowed on .*", lambda name: "A Strength Add-on only goes after an easy Session."),
     (r"no (\S+) (?:Workout|Exercise) fits.*?: they need (.+)", lambda name, sport, needs:
         f"Every {sport} Slow Burn has needs something you don't have: " + listed(
@@ -398,9 +400,10 @@ def week_view(plan, bank, profile, away=(), ill=False):
                 warnings=problems(plan, bank, profile, away, ill), empty=empty_days(plan["days"]))
 
 
-def read_rows(rows, start, bank, profile):
+def read_rows(rows, start, bank, profile, gone=()):
     """The page's seven rows as planner.py's days. They end up in a file, so everything in them
-    is checked: PlanError if they aren't what the page was given."""
+    is checked: PlanError if they aren't what the page was given. `gone` are Places the saved week
+    has that the profile may have lost since."""
     def bad():
         return icu.PlanError("The page sent a week that can't be read. Reload it.")
 
@@ -420,7 +423,7 @@ def read_rows(rows, start, bank, profile):
         extend, session, place = r.get("extend"), r.get("session"), r.get("place") or None
         workouts, addon = ids(r.get("workouts")), ids(r.get("addon"))
         if r.get("day") != day or session not in icu.SESSION_KINDS | {""} \
-                or place is not None and place not in icu.places(profile):
+                or place is not None and place not in {*icu.places(profile), *gone}:
             raise bad()
         if extend is not None:
             if not isinstance(extend, list) or len(extend) != 2 or extend[0] not in workouts or type(extend[1]) is not int:

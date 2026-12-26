@@ -179,6 +179,72 @@ class Changing(Adjusting):
         self.assertIn("being ill", self.texts(self.open()[1]))
 
 
+class PlaceGone(Adjusting):
+    """The gym was renamed in the profile after the week was planned with a swim there."""
+    def setUp(self):
+        super().setUp()
+        text = self.last.read_text(encoding="utf-8")
+        self.last.write_text(re.sub(r"\| Quality  ( *)\| run-tempo-2", r"| Quality @gym\1| run-tempo-2", text), encoding="utf-8")
+        self.rename("pool-hall")
+
+    def rename(self, name):
+        path = self.dir / "profile.md"
+        path.write_text(re.sub(r"(?m)^  gym: ", f"  {name}: ", path.read_text(encoding="utf-8")).replace("@gym", f"@{name}"),
+                        encoding="utf-8")
+
+    def test_the_week_opens_and_says_which_days_it_touches(self):
+        self.assertEqual({d: r["place"] for d, r in self.plan().items() if r["place"]}, {"Thu": "gym", "Sat": "gym"})
+        _, view = self.open()
+        said = [w for w in view["warnings"] if w["error"]]
+        self.assertEqual([w["days"] for w in said], [["Thu"], ["Sat"]])
+        self.assertIn("Saturday: This is planned at “gym”, which isn't one of the places in your profile any more", said[1]["text"])
+
+    def test_an_affected_day_can_be_put_right(self):
+        body, _ = self.open()
+        self.post("/api/adjust/save", self.moved(body, "Wed", "Sun"), status=422)  # Thursday and Saturday are still at the gym
+        for day, title in (("Thu", "home"), ("Sat", "pool-hall")):
+            options = self.post("/api/adjust/swaps", {**body, "day": day})["options"]
+            self.assertIn(f"The same, at {title}", [o["note"] for o in options])
+            self.assertTrue(all(o["row"]["place"] != "gym" for o in options))
+            body = self.put(body, next(o for o in options if o["note"] == f"The same, at {title}")["row"])
+        view = self.post("/api/adjust/week", body)
+        self.assertEqual([w for w in view["warnings"] if w["error"]], [])
+        self.post("/api/adjust/save", body)
+        self.assertEqual((self.plan()["Thu"]["place"], self.plan()["Sat"]["place"]), (None, "pool-hall"))
+
+    def test_an_affected_day_can_be_moved_or_rested(self):
+        body, view = self.open()
+        options = self.post("/api/adjust/moves", {**body, "day": "Sat"})["options"]
+        self.assertNotIn("gym", " ".join(w for o in options for w in o["warnings"]))  # it was wrong already
+        self.post("/api/adjust/save", self.rested(body, view, "Thu", "Sat"))
+        self.assertEqual(self.plan()["Sat"]["workouts"], [])
+
+    def test_a_day_that_has_passed_does_not_stop_the_rest(self):
+        self.today = dt.date(2026, 10, 31)
+        body, view = self.open()
+        self.assertEqual([w["days"] for w in view["warnings"] if w["error"]], [["Sat"]])
+        got = self.post("/api/adjust/save", self.rested(body, view, "Sat"))
+        self.assertEqual([w for w in got["warnings"] if w["error"]], [])
+        self.assertEqual(self.post("/api/calendar", {"week": "2026-W44"})["name"], "Slow Burn 26 October.ics")
+        Pushing.connect(self)
+        self.assertIn("pushed", self.post("/api/push", {"week": "2026-W44", "from": got["from"], "confirmed": True}))
+        with self.assertRaises(icu.PlanProblems):  # a guided push still refuses
+            icu.prepare_push(self.last, "2026-10-31")
+
+    def test_the_check_in_goes_on(self):
+        self.today = dt.date(2026, 11, 1)
+        start = self.post("/api/start")
+        request = {"target": "2026-W45", "last": start["last"], "choices": {"level": "normal"}}
+        days = [d["row"] for d in self.post("/api/draft", request)["days"]]
+        self.post("/api/save", {**request, "days": days})
+        self.rename("baths")  # and the week that's saved for later
+        self.post("/api/saved", {"week": "2026-W45"})
+
+    def test_a_place_no_day_had_is_still_refused(self):
+        body, view = self.open()
+        self.post("/api/adjust/week", self.put(body, dict(self.by_day(view)["Wed"]["row"], place="moon")), status=422)
+
+
 class Fixed(Adjusting):
     """The home athlete's class is always on a Thursday."""
     profile, today = "profile-home.md", dt.date(2026, 10, 27)

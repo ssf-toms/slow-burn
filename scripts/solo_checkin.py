@@ -711,7 +711,7 @@ def push(body, today):
     except (TypeError, ValueError):
         raise icu.PlanError("The page asked to send from a day that can't be read. Reload it.") from None
     start_day = dt.date.fromisoformat(view["start"])
-    sent = icu.send_push(icu.prepare_push(path, first if first > start_day else None, allow_warnings=True))
+    sent = icu.send_push(icu.prepare_push(path, first if first > start_day else None, allow_warnings=True, today=today))
     return dict(pushed=sent["pushed"], errors=sent["push_errors"])
 
 

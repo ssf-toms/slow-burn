@@ -827,12 +827,13 @@ def all_ext_ids(week, monday):
 
 
 # ── intervals.icu as data ────────────────────────────────────────────────
-def prepare_push(path, from_date=None, allow_warnings=False):
+def prepare_push(path, from_date=None, allow_warnings=False, today=None):
     """What pushing a Week Record would do, without the network: {week, events, stale, warnings}.
     `stale` are the external IDs to delete. `from_date` leaves earlier days alone.
 
     PlanProblems if the plan has any. Solo planning passes allow_warnings=True once the person
-    has accepted the warnings, and then only errors are refused."""
+    has accepted the warnings, and then only errors are refused; with `today`, not those on a day
+    before it, which nobody can change any more: that day is left out."""
     fm, days = parse_week(path)
     bank, profile = load_bank(), load_profile()
     if not allow_warnings:
@@ -840,6 +841,9 @@ def prepare_push(path, from_date=None, allow_warnings=False):
         if problems:
             raise PlanProblems(problems)
     events, errors, warnings = check_week(fm, days, bank, profile)
+    if today:
+        over = tuple(f"{d['day']}: " for d in days if d["date"] < today)
+        errors = [e for e in errors if not e.startswith(over)] if over else errors
     if errors:
         raise PlanProblems(errors)
     week = fm["week"]

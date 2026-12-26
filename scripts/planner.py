@@ -1267,7 +1267,11 @@ class Week:
 
 def row_warnings(d, bank, level, profile):
     """What push-week finds wrong with one row. Solo only warns about it."""
-    return icu.plan_problems(d, bank, level, profile, icu.day_place(d, profile))
+    try:
+        place = icu.day_place(d, profile)
+    except icu.PlanError as e:  # the profile has lost the row's Place
+        return [str(e).removeprefix(f"{d['day']}: ")]
+    return icu.plan_problems(d, bank, level, profile, place)
 
 
 def swaps(plan, day, profile, bank, state, records, exercise=None):
@@ -1428,7 +1432,8 @@ def save_adjustment(path, version, days, changes, reason, bank, profile, today):
 
     `days` is the whole week as it is now. `changes` are (date, text), one for each line under
     Adjustments. `reason` is the few words for the commit. DayPassed if a day before `today`
-    would change, or one that has a Done value or would get one: that's the Review's to write."""
+    would change, or one that has a Done value or would get one: that's the Review's to write.
+    An error on a day that can't change, such as a Place that's gone, doesn't stop the save."""
     path = Path(path)
     with SAVING:
         text = read_version(path, version)
@@ -1440,7 +1445,8 @@ def save_adjustment(path, version, days, changes, reason, bank, profile, today):
         cells = {new["day"]: plan_cells(new) for _was, new in changed}
         text = append_adjustments(edit_plan(text, cells), [
             f"- {dt.date.fromisoformat(str(date)):%m-%d}: {' '.join(what.split())}" for date, what in changes])
-        write_all([(path, version, text, lambda new: check_plan(new, days, bank, profile))])
+        closed = tuple(f"{d['day']}: " for d in old if not can_change(d, today))
+        write_all([(path, version, text, lambda new: check_plan(new, days, bank, profile, closed))])
         return saved([path], f"Adjustment {week}: {' '.join(reason.split()) or 'changed'}")
 
 
@@ -1580,8 +1586,10 @@ def check_rows(path, days):
     return fm, read
 
 
-def check_plan(path, days, bank, profile):
+def check_plan(path, days, bank, profile, closed=()):
+    """PlanProblems if the Record has errors, but for those starting with one of `closed`."""
     _events, errors, _warnings = icu.check_week(*check_rows(path, days), bank, profile)
+    errors = [e for e in errors if not e.startswith(tuple(closed))]
     if errors:
         raise icu.PlanProblems(errors)
 
