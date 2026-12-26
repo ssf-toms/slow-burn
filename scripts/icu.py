@@ -448,6 +448,18 @@ def alternatives_of(w):
     return [alt] if isinstance(alt, str) else alt
 
 
+def first_alternative(w, bank, profile):
+    """The Alternative to offer for a Workout (picking rule 4, bank/README.md): the first on its
+    list that the profile can use, or None. It's a swap on the day, so it may be at any one of the
+    Places."""
+    if profile.get("alternatives") != "on":
+        return None
+    tiered, equipment = profile.get("tiers") or {}, places(profile).values()
+    found = (bank.get(a) for a in alternatives_of(w))
+    return next((a for a in found if a and a["sport"] in tiered
+                 and any(set(needed_equipment(a)) <= tags for tags in equipment)), None)
+
+
 def note_event(name, description, date, external_id):
     when = f"{date}T00:00:00"
     return dict(category="NOTE", name=name, description=description,
@@ -728,10 +740,7 @@ def build_events(fm, days, bank, profile):
     errors as plain strings."""
     week, level = fm["week"], fm["level"]
     bank = {**bank, **other_workouts(profile)}
-    tiered = set(profile.get("tiers") or {})
-    alternatives = profile.get("alternatives") == "on"
-    place_equipment = places(profile).values()
-    avoided(profile, bank)  # a mistake in the list is reported whatever the week holds
+    places(profile), avoided(profile, bank)  # a mistake in these is reported whatever the week holds
 
     def description(w):
         out = w["prose"]
@@ -740,15 +749,8 @@ def build_events(fm, days, bank, profile):
         dose = (w.get("dose") or {}).get(level)
         return out + (f"\n\nToday: {dose}" if dose else "")
 
-    def offered(alt):
-        """An Alternative is a swap on the day, so it may be at any one of the Places."""
-        return (alternatives and alt is not None and alt["sport"] in tiered
-                and any(all(t in equipment for t in needed_equipment(alt))
-                        for equipment in place_equipment))
-
     def alternative_line(w):
-        """The first of the Workout's Alternatives the profile can use, if any."""
-        alt = next((bank[a] for a in alternatives_of(w) if offered(bank.get(a))), None)
+        alt = first_alternative(w, bank, profile)
         return f"\n\nAlternative: {alt['name']}. {description(alt)}" if alt else ""
 
     def combined(workouts):

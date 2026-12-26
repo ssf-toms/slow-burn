@@ -907,13 +907,8 @@ class Week:
         return [w for w in ranked if keeps(w)], [w for w in ranked if not keeps(w)]
 
     def alternative(self, w):
-        """The Alternative push-week offers for an Endurance Workout (picking rule 4): the first
-        on its list in a tiered sport that fits at any one Place. The rule is build_events' too."""
-        if self.profile.get("alternatives") != "on" or w["kind"] != "endurance":
-            return None
-        found = (self.bank.get(a) for a in icu.alternatives_of(w))
-        return next((a for a in found if a and a["sport"] in (self.profile.get("tiers") or {})
-                     and any(set(icu.needed_equipment(a)) <= tags for tags in self.places.values())), None)
+        """The Alternative push-week offers for an Endurance Workout (picking rule 4)."""
+        return icu.first_alternative(w, self.bank, self.profile) if w["kind"] == "endurance" else None
 
     def fill_endurance(self, d, long):
         sport, alt = d["activities"][0], d["cell"]["alt"]
@@ -1084,8 +1079,7 @@ class Week:
                     activities=list(activities), alternative=None, gap=None, why=[])
 
     def places_first(self, place):
-        """The Places to try, the row's own first. None is the default Place."""
-        return [place] + [p for p in (None, *list(self.places)[1:]) if p != place]
+        return places_first(place, self.profile)
 
     def quality_options(self, d):
         """Another Ladder at its current step, or an easier step: never one the climb hasn't
@@ -1264,6 +1258,11 @@ class Week:
                 return [w["id"] if i == exercise else i for i in ids]
             yield w["name"], dict(d, workouts=swapped(d["workouts"]), addon=swapped(d["addon"]),
                                   why=[d.get("reason", ""), f"You swapped {old['name']} for {w['name']}."])
+
+
+def places_first(place, profile):
+    """The Places to try for a row, its own `place` first. None is the default Place."""
+    return [place] + [p for p in (None, *list(icu.places(profile))[1:]) if p != place]
 
 
 def row_warnings(d, bank, level, profile):

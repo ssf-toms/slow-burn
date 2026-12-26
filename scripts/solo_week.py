@@ -335,11 +335,10 @@ def day_parts(d, bank, profile, level):
     return parts
 
 
-def alternative_of(d, bank, profile, level):
-    """The Alternative to swap to on the day, by name, or None."""
+def alternative_of(d, bank, profile):
+    """The Alternative to swap to on the day, or None."""
     w = bank.get(d["workouts"][0]) if len(d["workouts"]) == 1 else None
-    found = planner.Week(profile, bank, {}, [], level).alternative(w) if w and w["kind"] == "endurance" else None
-    return found["name"] if found else None
+    return icu.first_alternative(w, bank, profile) if w and w["kind"] == "endurance" else None
 
 
 def row_out(d):
@@ -350,14 +349,14 @@ def row_out(d):
 def day_view(d, bank, profile, level):
     quality = next((bank[i] for i in d["workouts"] if i in bank and bank[i]["kind"] == "quality"), None)
     session, addon = day_minutes(d, bank, level)
-    look = day_look(d, bank)
+    look, alternative = day_look(d, bank), alternative_of(d, bank, profile)
     return dict(day=d["day"], name=DAY_NAMES[d["day"]], date=str(d["date"]), dateText=f"{d['date'].day} {d['date']:%b}",
                 session=d["session"], look=look, title="Nothing planned yet" if look == "gap" else day_title(d, bank),
                 summary=day_summary(d, bank, level), minutes=session + addon, place=d["place"],
                 reason=words(d.get("reason") or "", bank), gap=sentence(words(d["gap"], bank)) if d.get("gap") else None,
                 ladder=dict(name=planner.LADDER_NAMES.get(quality["ladder"], quality["ladder"]), step=int(quality["step"]),
                             of=max(planner.ladder_steps(bank, quality["ladder"]))) if quality else None,
-                alternative=alternative_of(d, bank, profile, level),
+                alternative=alternative["name"] if alternative else None,
                 parts=day_parts(d, bank, profile, level), row=row_out(d))
 
 

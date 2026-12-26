@@ -163,14 +163,11 @@ class Adjustment:
     def alternative(self, d):
         """The row with a day's Alternative in place of its Session, or None. It may be at
         another Place: it's a swap on the day (picking rule 4)."""
-        d = self.at_known_place(d)
-        w = self.bank.get(d["workouts"][0]) if len(d["workouts"]) == 1 else None
-        week = planner.Week(self.profile, self.bank, {}, [], self.level)
-        found = week.alternative(w) if w and w["kind"] == "endurance" else None
+        d, found = self.at_known_place(d), solo_week.alternative_of(d, self.bank, self.profile)
         if not found:
             return None
-        place = next((p for p in week.places_first(d["place"])
-                      if set(icu.needed_equipment(found)) <= week.equipment(p)), d["place"])
+        place = next(p for p in planner.places_first(d["place"], self.profile)
+                     if set(icu.needed_equipment(found)) <= icu.day_place(dict(d, place=p), self.profile)[1])
         row = dict(d, workouts=[found["id"]], extend=None, place=place, gap=None,
                    reason=f"You chose the Alternative to {solo_week.day_title(d, self.bank)}.")
         return dict(title=found["name"], row=solo_week.row_out(row))
