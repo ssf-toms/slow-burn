@@ -16,13 +16,16 @@ Week Record format: docs/week-records.md. Workout Bank: bank/README.md, plus the
 athlete's Personal Workouts and Exercises in athlete/bank/ (or $ATHLETE_DIR/bank/).
 push-week checks the plan against the Athlete Profile (docs/athlete-profile.md),
 read from athlete/profile.md, or $ATHLETE_DIR/profile.md when that is set. It refuses
-plan problems, and prints warnings about the week as a whole without stopping.
+plan problems, and prints warnings about the week as a whole without stopping. Solo
+planning calls the same steps as functions (check_week, prepare_push, send_push, rides,
+fitness): they return data, raise PlanError or ApiError, and can let plan warnings through.
 Credentials: INTERVALS_ATHLETE_ID in .env; the API key in .intervals-key at the repo
 root (gitignored), or INTERVALS_API_KEY in the environment, which wins. The key is
 never read from .env. The /setup skill sets both up.
 """
 import base64
 import datetime as dt
+import http.client
 import inspect
 import json
 import os
@@ -35,6 +38,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 KEY_FILE = ROOT / ".intervals-key"  # the API key; only the user edits it
 API = "https://intervals.icu/api/v1"
+API_TIMEOUT = 30  # seconds
 DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 SESSION_KINDS = {"Recovery", "Quality", "Endurance", "Test", "Strength", "Other"}
 OTHER = "other:"                # Workout cell prefix for the profile's `other` activities
@@ -73,6 +77,22 @@ class BankError(PlanError):
     pass
 
 
+class PlanProblems(PlanError):
+    """The plan is refused. `problems` are sentences, PlanWarnings among them if those count."""
+    def __init__(self, problems):
+        super().__init__("\n  ".join(problems))
+        self.problems = problems
+
+
+class PlanWarning(str):
+    """A plan problem the person may decide to accept in solo planning. Any other problem is
+    an error: the row can't become a calendar entry as written."""
+
+
+class ApiError(Exception):
+    """intervals.icu can't be reached or refused. The message never holds the API key."""
+
+
 # ── config and HTTP ──────────────────────────────────────────────────────
 def load_env():
     env, path = {}, ROOT / ".env"
@@ -97,8 +117,8 @@ def api_key():
     key = KEY_FILE.read_text(encoding="utf-8").strip() if KEY_FILE.exists() else ""
     if key:
         return key
-    sys.exit("No intervals.icu API key. Paste it into .intervals-key at the repo root "
-             "(see /setup step 5), or set INTERVALS_API_KEY.")
+    raise ApiError("No intervals.icu API key. Paste it into .intervals-key at the repo root "
+                   "(see /setup step 5), or set INTERVALS_API_KEY.")
 
 
 def call(method, path, body=None, athlete_id=None, /, **query):
@@ -109,19 +129,29 @@ def call(method, path, body=None, athlete_id=None, /, **query):
         url += "?" + "&".join(f"{k}={v}" for k, v in query.items())
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(url, data=data, method=method)
-    token = base64.b64encode(f"API_KEY:{api_key()}".encode()).decode()
+    key = api_key()
+    token = base64.b64encode(f"API_KEY:{key}".encode()).decode()
+
+    def safe(text):
+        return str(text).replace(token, "***").replace(key, "***")
     req.add_header("Authorization", f"Basic {token}")
     req.add_header("User-Agent", "slow-burn/0.1")  # Cloudflare rejects urllib's default
     if data is not None:
         req.add_header("Content-Type", "application/json")
     try:
-        with urllib.request.urlopen(req) as r:
+        with urllib.request.urlopen(req, timeout=API_TIMEOUT) as r:
             raw = r.read()
     except urllib.error.HTTPError as e:
         if e.code == 401:
-            sys.exit("intervals.icu rejected the API key: check .intervals-key")
-        sys.exit(f"{method} {path} failed: HTTP {e.code} {e.read().decode()[:300]}")
-    return json.loads(raw) if raw else None
+            raise ApiError("intervals.icu rejected the API key: check .intervals-key") from None
+        said = safe(e.read().decode("utf-8", "replace"))[:300]
+        raise ApiError(f"{method} {path} failed: HTTP {e.code} {said}") from None
+    except (OSError, http.client.HTTPException) as e:
+        raise ApiError(f"can't reach intervals.icu: {safe(getattr(e, 'reason', e))}") from None
+    try:
+        return json.loads(raw) if raw else None
+    except ValueError:
+        raise ApiError(f"{method} {path}: can't read the reply from intervals.icu") from None
 
 
 # ── Markdown parsing ─────────────────────────────────────────────────────
@@ -478,14 +508,15 @@ def pairing_problem(session, workouts, pairings):
 
 
 def plan_problems(d, bank, level, profile, place):
-    """What's wrong with one Plan row at `place`, its (name, Equipment) from day_place.
+    """What's wrong with one Plan row at `place`, its (name, Equipment) from day_place:
+    PlanWarnings, and errors as plain strings.
     `bank` includes the profile's other activities."""
     place, equipment = place
     problems = []
     if d["session"] not in SESSION_KINDS:
         problems.append(f"unknown Session '{d['session']}'")
     if d["addon"] and d["session"] not in ("Endurance", "Test"):
-        problems.append("Add-on only allowed on Endurance or Test rows")
+        problems.append(PlanWarning("Add-on only allowed on Endurance or Test rows"))
     ids = row_ids(d)
     unknown_other = [w for w in ids if w.startswith(OTHER) and w not in bank]
     for w in unknown_other:
@@ -497,19 +528,19 @@ def plan_problems(d, bank, level, profile, place):
         return problems
     for w in (bank[i] for i in d["workouts"]):
         if w.get("levels") and level not in w["levels"]:
-            problems.append(f"{w['id']} is for {'/'.join(w['levels'])} weeks only")
+            problems.append(PlanWarning(f"{w['id']} is for {'/'.join(w['levels'])} weeks only"))
     for w in [bank[i] for i in ids]:
         lacking = [t for t in needed_equipment(w) if t not in equipment]
         if lacking:
-            problems.append(f"{w['id']} needs {', '.join(lacking)} (not at {place})")
+            problems.append(PlanWarning(f"{w['id']} needs {', '.join(lacking)} (not at {place})"))
         for pace in PACES:
             if placeholder(pace) in w["prose"] and not profile.get(pace):
-                problems.append(f"{w['id']} needs {pace} in the profile")
+                problems.append(PlanWarning(f"{w['id']} needs {pace} in the profile"))
     problems += composition_problems(d, bank)
     workouts = composed(d["workouts"], bank, level)
     pairing = pairing_problem(d["session"], workouts, profile.get("pairings") or [])
     if pairing:
-        problems.append(pairing)
+        problems.append(PlanWarning(pairing))
     if sum(w["delivery"] == "workout" for w in workouts) > 1:
         problems.append("more than one ride Workout")
     if d.get("extend"):
@@ -523,8 +554,8 @@ def composition_problems(d, bank):
     groups = grouped(d["workouts"], bank)
     blocks = [g for g in groups if isinstance(g, Block)]
     if len(blocks) != len({b.mobility for b in blocks}):
-        problems.append("a Workout cell has one block of consecutive Exercises, "
-                        "or one of strength and one of mobility")
+        problems.append(PlanWarning("a Workout cell has one block of consecutive Exercises, "
+                                    "or one of strength and one of mobility"))
     routine = any(not isinstance(g, Block) and g["sport"] == MOBILITY for g in groups)
     for b in blocks:
         if not b.mobility:
@@ -533,16 +564,16 @@ def composition_problems(d, bank):
             sized = size_problem("a Mobility block after a mobility Workout", len(b), MOBILITY_TOP_UP)
         else:
             sized = size_problem("a Mobility block", len(b), MOBILITY_BLOCK)
-        problems += [sized] if sized else []
+        problems += [PlanWarning(sized)] if sized else []
     not_exercises = addon_not_exercises(d, bank)
     if not_exercises:
         problems.append(f"the Add-on holds Exercises only, not {', '.join(not_exercises)}")
     elif d["addon"]:
         sized = size_problem("an Add-on", len(d["addon"]), ADD_ON_BLOCK)
-        problems += [sized] if sized else []
+        problems += [PlanWarning(sized)] if sized else []
     exercise_ids = [i for i in row_ids(d) if is_exercise(bank[i])]
     for i in dict.fromkeys(i for i in exercise_ids if exercise_ids.count(i) > 1):
-        problems.append(f"{i} is in the row twice")
+        problems.append(PlanWarning(f"{i} is in the row twice"))
     return problems
 
 
@@ -551,11 +582,14 @@ def extension_problems(d, bank, level):
     lo, hi = EXTENSION_MIN
     problems = []
     if level != "push":
-        problems.append(f"{wid} +{minutes}: Extensions are for Push weeks only")
-    if d["session"] != "Quality" or bank[wid]["delivery"] != "workout":
-        problems.append(f"{wid} +{minutes}: only a Quality ride can have an Extension")
+        problems.append(PlanWarning(f"{wid} +{minutes}: Extensions are for Push weeks only"))
+    ride = bank[wid]["delivery"] == "workout"
+    if d["session"] != "Quality" or not ride:
+        problem = f"{wid} +{minutes}: only a Quality ride can have an Extension"
+        # Anything but a ride has no steps to add the minutes to: the push would drop them.
+        problems.append(PlanWarning(problem) if ride else problem)
     if not lo <= minutes <= hi:
-        problems.append(f"{wid} +{minutes}: an Extension is {lo}–{hi} min")
+        problems.append(PlanWarning(f"{wid} +{minutes}: an Extension is {lo}–{hi} min"))
     return problems
 
 
@@ -666,6 +700,8 @@ def week_warnings(days, bank, level, profile):
 
 
 def build_events(fm, days, bank, profile):
+    """The week's calendar entries, and its plan problems in Plan order: PlanWarnings, and
+    errors as plain strings."""
     week, level = fm["week"], fm["level"]
     bank = {**bank, **other_workouts(profile)}
     tiered = set(profile.get("tiers") or {})
@@ -696,7 +732,7 @@ def build_events(fm, days, bank, profile):
 
     events, problems = [], []
     if sum(1 for d in days if d.get("extend")) > 1:
-        problems.append("at most one Extension a week")
+        problems.append(PlanWarning("at most one Extension a week"))
     for d in days:
         if not d["session"] and not d["workouts"] and not d["addon"]:
             continue  # unplanned day in a partial week
@@ -706,7 +742,7 @@ def build_events(fm, days, bank, profile):
             problems.append(str(e))
             continue
         equipment = place[1]
-        problems += [f"{d['day']}: {p}" for p in plan_problems(d, bank, level, profile, place)]
+        problems += [type(p)(f"{d['day']}: {p}") for p in plan_problems(d, bank, level, profile, place)]
         if any(w not in bank for w in row_ids(d)):
             continue
         workouts = composed(d["workouts"], bank, level)
@@ -737,12 +773,21 @@ def build_events(fm, days, bank, profile):
     sunday = days[-1]["date"]
     monday = sunday + dt.timedelta(days=1)
     events.append(note_event("Check-in: plan next week",
-                             "Sunday Check-in with Claude: review this week, pick next week's Level.",
+                             "Sunday Check-in: review this week, pick next week's Level.",
                              sunday, ext(week, "checkin")))
     events.append(note_event("Check-in needed",
-                             "No Week Plan yet for this week. Run the Check-in with Claude.",
+                             "No Week Plan yet for this week. Time for a Check-in.",
                              monday, ext(week_id(monday), "checkin-needed")))
     return events, problems
+
+
+def check_week(fm, days, bank, profile):
+    """Every check on a week, as (events, errors, warnings). With errors it can't be saved or
+    pushed. The warnings are its plan warnings, then those about the week as a whole."""
+    events, problems = build_events(fm, days, bank, profile)
+    errors = [p for p in problems if not isinstance(p, PlanWarning)]
+    warnings = [p for p in problems if isinstance(p, PlanWarning)]
+    return events, errors, warnings + week_warnings(days, bank, fm["level"], profile)
 
 
 def all_ext_ids(week, monday):
@@ -756,35 +801,70 @@ def all_ext_ids(week, monday):
     return ids
 
 
-# ── commands ─────────────────────────────────────────────────────────────
-def cmd_push_week(path, from_date=None, dry_run=False):
+# ── intervals.icu as data ────────────────────────────────────────────────
+def prepare_push(path, from_date=None, allow_warnings=False):
+    """What pushing a Week Record would do, without the network: {week, events, stale, warnings}.
+    `stale` are the external IDs to delete. `from_date` leaves earlier days alone.
+
+    PlanProblems if the plan has any. Solo planning passes allow_warnings=True once the person
+    has accepted the warnings, and then only errors are refused."""
     fm, days = parse_week(path)
     bank, profile = load_bank(), load_profile()
-    events, problems = build_events(fm, days, bank, profile)
-    if problems:
-        sys.exit("Plan problems:\n  " + "\n  ".join(problems))
-    warnings = week_warnings(days, bank, fm["level"], profile)
-    if warnings:
-        print("Week warnings (they don't stop the push):\n  " + "\n  ".join(warnings))
+    if not allow_warnings:
+        _, problems = build_events(fm, days, bank, profile)
+        if problems:
+            raise PlanProblems(problems)
+    events, errors, warnings = check_week(fm, days, bank, profile)
+    if errors:
+        raise PlanProblems(errors)
     week = fm["week"]
-    cutoff = dt.date.fromisoformat(from_date) if from_date else None
+    cutoff = dt.date.fromisoformat(str(from_date)) if from_date else None
     if cutoff:
         events = [e for e in events if dt.date.fromisoformat(e["start_date_local"][:10]) >= cutoff]
     keep = {e["external_id"] for e in events}
     stale = [x for x, date in all_ext_ids(week, days[0]["date"]).items()
              if x not in keep and (cutoff is None or date >= cutoff)]
     stale.append(ext(week, "checkin-needed"))
+    return dict(week=week, events=events, stale=stale, warnings=warnings)
+
+
+def send_push(push):
+    """Send what prepare_push returned: {pushed: how many events, push_errors: sentences}."""
+    call("PUT", "/events/bulk-delete", [{"external_id": x} for x in push["stale"]])
+    res = call("POST", "/events/bulk", push["events"], upsert="true") or []
+    return dict(pushed=len(res), push_errors=[f"{e.get('name')}: {e['push_errors']}"
+                                              for e in res if e.get("push_errors")])
+
+
+def rides(oldest, newest):
+    """intervals.icu activities between two dates, oldest first."""
+    return sorted(call("GET", "/activities", oldest=oldest, newest=newest) or [],
+                  key=lambda a: a["start_date_local"])
+
+
+def fitness(oldest, newest):
+    """intervals.icu wellness rows between two dates: {id: date, ctl, atl, rampRate, ...}."""
+    return call("GET", "/wellness", oldest=oldest, newest=newest) or []
+
+
+# ── commands ─────────────────────────────────────────────────────────────
+def cmd_push_week(path, from_date=None, dry_run=False):
+    try:
+        push = prepare_push(path, from_date)
+    except PlanProblems as e:
+        sys.exit(f"Plan problems:\n  {e}")
+    events, stale = push["events"], push["stale"]
+    if push["warnings"]:
+        print("Week warnings (they don't stop the push):\n  " + "\n  ".join(push["warnings"]))
     for e in events:
         print(f"  {e['start_date_local'][:10]}  {e['category']:<7} {e['name']}")
     if dry_run:
         print(f"dry run: {len(events)} to upsert, up to {len(stale)} stale IDs to delete")
         return
-    call("PUT", "/events/bulk-delete", [{"external_id": x} for x in stale])
-    res = call("POST", "/events/bulk", events, upsert="true")
-    errs = [f"{e.get('name')}: {e['push_errors']}" for e in res if e.get("push_errors")]
-    print(f"pushed {len(res)} events for {week}")
-    if errs:
-        print("push errors:\n  " + "\n  ".join(map(str, errs)))
+    sent = send_push(push)
+    print(f"pushed {sent['pushed']} events for {push['week']}")
+    if sent["push_errors"]:
+        print("push errors:\n  " + "\n  ".join(sent["push_errors"]))
 
 
 def cmd_check_bank():
@@ -810,8 +890,8 @@ def cmd_events(oldest, newest):
 
 
 def cmd_rides(oldest, newest):
-    acts = call("GET", "/activities", oldest=oldest, newest=newest)
-    for a in sorted(acts, key=lambda a: a["start_date_local"]):
+    acts = rides(oldest, newest)
+    for a in acts:
         mins = round((a.get("moving_time") or 0) / 60)
         print(f"{a['start_date_local'][:10]}  {a.get('type', ''):<12} {mins:>3} min  "
               f"load {a.get('icu_training_load') or '-':>4}  IF {a.get('icu_intensity') or '-'}  "
@@ -822,7 +902,7 @@ def cmd_rides(oldest, newest):
 
 
 def cmd_fitness(oldest, newest):
-    for w in call("GET", "/wellness", oldest=oldest, newest=newest):
+    for w in fitness(oldest, newest):
         ctl, atl = w.get("ctl"), w.get("atl")
         form = round(ctl - atl, 1) if ctl is not None and atl is not None else "-"
         print(f"{w['id']}  fitness {ctl if ctl is not None else '-':>5}  fatigue {atl if atl is not None else '-':>5}  "
@@ -882,6 +962,8 @@ def main(argv):
         sys.exit(__doc__)
     try:
         commands[cmd](*args)
+    except ApiError as e:
+        sys.exit(str(e))
     except ProfileError as e:
         sys.exit(f"Athlete Profile problem: {e}")
     except BankError as e:

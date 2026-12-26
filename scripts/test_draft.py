@@ -443,6 +443,19 @@ class Swaps(Drafting):
         self.assertEqual(self.ids(options)[:2], [["ss-2"], ["th-1"]])
 
 
+class SavingADraft(Drafting):
+    def test_a_draft_with_a_swap_saves_as_a_record_that_reads_back(self):
+        profile = self.example("profile.md")
+        state = planner.read_state([], profile, self.bank)
+        plan = self.draft(profile, "push")
+        plan["days"][1] = next(o["row"] for o in planner.swaps(plan, "Tue", profile, self.bank, state, [])
+                               if o["row"]["extend"])
+        reasoning = "\n".join(f"{d['day']}: {d['reason']}" for d in plan["days"])
+        path = planner.save_checkin(dict(plan, reasoning=reasoning), self.bank, profile)["paths"][0]
+        self.assertEqual([planner.plan_row(d) for d in planner.read_record(path)["days"]],
+                         [planner.plan_row(d) for d in plan["days"]])
+
+
 class CommandLine(unittest.TestCase):
     def run_draft(self, *args, profile="profile.md", record=True):
         d = athlete_dir(self, example_profile(profile))
