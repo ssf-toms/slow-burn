@@ -360,6 +360,11 @@ def day_view(d, bank, profile, level):
                 parts=day_parts(d, bank, profile, level), row=row_out(d))
 
 
+def save_note(saved):
+    """What to tell the person about a save's history, or None. Having none is fine."""
+    return None if saved["reason"] in planner.NO_HISTORY else saved["note"]
+
+
 # ── the week ─────────────────────────────────────────────────────────────
 def problem_days(text):
     """The days a warning is about: the ones it names."""

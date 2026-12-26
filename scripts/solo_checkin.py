@@ -24,9 +24,6 @@ SPORT_NOUNS = {"ride": "A ride", "run": "A run", "swim": "A swim"}
 RIDE_DONE = 0.8  # of the planned minutes: a shorter ride is left for the person to judge
 FTP_RANGE = (50, 600)
 FITNESS = ("ctl", "atl", "rampRate")  # what the Load Warnings read of a day on intervals.icu
-# Why a save wasn't committed, when that's how it should be: git is optional (README.md),
-# and without it a save only saves.
-NO_HISTORY = re.compile(r"(isn't a git repo|git isn't installed)\.$")
 
 
 class Checkin:
@@ -568,10 +565,7 @@ def save(body, today):
         dict(level=c.level, days=plan["days"], reasoning=reasoning(c, plan, changed),
              load_warning=f"{hit[0]}; {'accepted' if c.level == 'light' else 'overridden'}" if hit else None),
         icu.load_bank(), profile, last_review(c))
-    notes = [None if NO_HISTORY.search(done["note"] or "") else done["note"]]
-    if changed:
-        note = save_numbers(changed)
-        notes.append(None if NO_HISTORY.search(note or "") else note)
+    notes = [solo_week.save_note(done), save_numbers(changed) if changed else None]
     return dict(saved_view(c.week), note=" ".join(filter(None, notes)) or None)
 
 
@@ -669,9 +663,10 @@ def save_numbers(changed):
     said = {"ftp": "FTP", "threshold_run_pace": "threshold run pace"}
     try:
         was = solo_profile.open_profile()
-        return solo_profile.save(was["version"], solo_profile.edited(was["text"], changed),
-                                 dict(was["fields"], **changed, templates=was["templates"]),
-                                 "Setup: " + ", ".join(f"{said[k]} {v}" for k, v in changed.items()))
+        return solo_week.save_note(solo_profile.save(
+            was["version"], solo_profile.edited(was["text"], changed),
+            dict(was["fields"], **changed, templates=was["templates"]),
+            "Setup: " + ", ".join(f"{said[k]} {v}" for k, v in changed.items())))
     except solo_profile.ProfileChanged:
         why = "it was changed somewhere else just now."
     except (icu.PlanError, OSError) as e:

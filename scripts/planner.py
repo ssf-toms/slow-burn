@@ -1357,7 +1357,7 @@ def session_name(d, bank):
 
 # ── writing Records ──────────────────────────────────────────────────────
 # Both saves check everything, reading each file back, before they replace anything. They
-# return {paths, note}: the files written, and why they weren't committed, or None.
+# return what `saved` does: the files written, and why they weren't committed, if they weren't.
 PLAN_COLUMNS = ("Day", "Date", "Session", "Workout", "Add-on", "Done")
 ROW_FIELDS = ("day", "date", "session", "place", "workouts", "addon", "extend", "done")
 LOAD_WARNING = re.compile(r"(2 push weeks|3 normal\+ weeks|form <= -20|ramp > 6); (accepted|overridden)")
@@ -1641,17 +1641,23 @@ def write_all(writes):
             temp.unlink(missing_ok=True)
 
 
+NO_HISTORY = ("no-repo", "no-git")  # reasons that aren't a problem: git is optional (README.md)
+
+
 def saved(paths, message):
-    note = commit(paths, message)
-    return dict(paths=paths, note=f"Saved, but not added to the history: {note}." if note else None)
+    """What a save returns: {paths, note, reason}. Without a commit, `reason` is a code for why:
+    one of NO_HISTORY, or "failed"."""
+    reason, why = commit(paths, message)
+    return dict(paths=paths, reason=reason, note=f"Saved, but not added to the history: {why}." if reason else None)
 
 
 def commit(paths, message):
-    """Commit just these files in the athlete folder's own repo. Why it couldn't, or None."""
+    """Commit just these files in the athlete folder's own repo. Returns why it couldn't, as
+    (reason, words), or (None, None)."""
     folder = icu.athlete_dir()
     # Look before running git: on a Mac without it, the command opens an installer.
     if not (folder / ".git").exists():
-        return f"{folder} isn't a git repo"
+        return "no-repo", f"{folder} isn't a git repo"
     env = {k: v for k, v in os.environ.items() if k not in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")}
     env.update(GIT_TERMINAL_PROMPT="0", GIT_CEILING_DIRECTORIES=os.path.realpath(folder.parent))
 
@@ -1668,12 +1674,12 @@ def commit(paths, message):
         if git("status", "--porcelain", "--", *files):
             git("commit", "--quiet", "--only", "-m", message, "--", *files)
     except FileNotFoundError:
-        return "git isn't installed"
+        return "no-git", "git isn't installed"
     except subprocess.TimeoutExpired:
-        return "git took too long"
+        return "failed", "git took too long"
     except OSError as e:
-        return str(e)
-    return None
+        return "failed", str(e)
+    return None, None
 
 
 # ── command line ─────────────────────────────────────────────────────────

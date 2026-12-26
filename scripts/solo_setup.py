@@ -15,7 +15,8 @@ import icu
 import planner
 import solo_profile
 import solo_templates
-from solo_checkin import FTP_RANGE, NO_HISTORY, part
+import solo_week
+from solo_checkin import FTP_RANGE, part
 from solo_profile import LEVELS
 from solo_week import DAY_NAMES, EQUIPMENT, PATTERNS, listed
 
@@ -416,8 +417,8 @@ def save(body, today):
         text = solo_profile.new_text(f.fields, templates, notes or "")
     note = None
     if not was or text != was["text"]:
-        note = solo_profile.save(body.get("version"), text, dict(f.fields, templates=templates))
-    return dict(setup({}, today), note=None if NO_HISTORY.search(note or "") else note)
+        note = solo_week.save_note(solo_profile.save(body.get("version"), text, dict(f.fields, templates=templates)))
+    return dict(setup({}, today), note=note)
 
 
 # ── intervals.icu ────────────────────────────────────────────────────────

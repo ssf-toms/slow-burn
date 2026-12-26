@@ -186,12 +186,12 @@ def check(path, expect=None):
 def save(version, text, expect=None, message="Setup: profile"):
     """Write the profile, and commit it if the athlete folder is a git repo. `version` is
     open_profile's, or None for a new one. `expect` is what it should read back as: the fields,
-    plus `templates`. Returns why it wasn't committed, or None."""
+    plus `templates`. Returns what planner.saved does."""
     path = profile_path()
     try:
         with planner.SAVING:
             planner.write_all([(path, version, text, lambda new: check(new, expect))])
-            return planner.saved([path], message)["note"]
+            return planner.saved([path], message)
     except (planner.RecordChanged, planner.RecordExists):
         raise ProfileChanged("Your profile was changed somewhere else after you opened it here. "
                              "Nothing was saved.") from None

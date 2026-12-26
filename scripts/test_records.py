@@ -334,11 +334,13 @@ class Commits(Records):
         saved = self.checkin()
         self.assertTrue(saved["paths"][0].exists())
         self.assertIn("isn't a git repo", saved["note"])
+        self.assertEqual(saved["reason"], "no-repo")
         git(self.dir, "init", "-q")
         with mock.patch.dict(os.environ, {"PATH": str(self.dir)}):
             saved = self.checkin(self.plan(week=47))
         self.assertTrue(saved["paths"][0].exists())
         self.assertIn("git isn't installed", saved["note"])
+        self.assertEqual(saved["reason"], "no-git")
 
     def test_a_repo_further_up_is_not_committed_to(self):
         inner = self.dir / "athlete"
@@ -358,6 +360,7 @@ class Commits(Records):
         saved = self.checkin()
         self.assertTrue(saved["paths"][0].exists())
         self.assertIn("no commits today", saved["note"])
+        self.assertEqual(saved["reason"], "failed")
 
 
 class SavedRecordsPush(Records):

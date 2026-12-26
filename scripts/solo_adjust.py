@@ -15,7 +15,7 @@ import re
 import icu
 import planner
 import solo_week
-from solo_checkin import NO_HISTORY, part, swap_view
+from solo_checkin import part, swap_view
 from solo_week import DAY_NAMES, listed
 
 MARK_WORDS = {"done": "Done", "partly": "Partly done", "missed": "Missed", "swapped": "Swapped"}
@@ -312,7 +312,7 @@ def save(body, today):
         "; ".join(filter(None, why)) or f"changed {listed([d for d in icu.DAYS if any(d in c['days'] for c in changes)])}",
         icu.load_bank(), a.profile, today)
     first = a.plan["days"][icu.DAYS.index(changes[0]["day"])]["date"]
-    return dict(opened(a.week, today).view(), note=None if NO_HISTORY.search(done["note"] or "") else done["note"],
+    return dict(opened(a.week, today).view(), note=solo_week.save_note(done),
                 **{"from": str(first)})
 
 
