@@ -487,13 +487,17 @@ def fit(cells, unavailable, profile):
     """The Adjustment rules for unavailable days (docs/planning-rules.md): each becomes rest and
     counts as one of the week's Recovery Days, so its Session can move onto a template Recovery
     Day, or else onto an Endurance day, where an Endurance Session gives way. Quality moves only
-    where the spacing allows. A Session with nowhere to go is dropped. Returns the cells, with
-    None for an unavailable day, and {day: what happened to it}."""
+    where the spacing allows. A Session with nowhere to go is dropped, and so is a class (an
+    `other` activity) on its day in `fixed`. Returns the cells, with None for an unavailable
+    day, and {day: what happened to it}."""
     out = {day: None if day in unavailable else cell for day, cell in cells.items()}
     notes = {day: [f"{day} is unavailable, so it's rest."] for day in icu.DAYS if day in unavailable}
     fixed = (profile.get("availability") or {}).get("fixed") or {}
     long = set(long_days(profile).values())
     index = icu.DAYS.index
+    classes = {d for d in unavailable if d in fixed and cells[d]["kind"] == "Other"}
+    for day in classes:
+        notes[day].append("Its Other Session is dropped: it's always on that day.")
     displaced = {}  # {Endurance day: the unavailable day whose Quality Session took it}
 
     def free(kind):
@@ -508,7 +512,8 @@ def fit(cells, unavailable, profile):
 
     # The harder to place first, and Endurance last: it's what gives way.
     for kind in ("Quality", "Strength", "Other", "Endurance"):
-        movers = [d for d in icu.DAYS if cells[d]["kind"] == kind and (d in unavailable or d in displaced)]
+        movers = [d for d in icu.DAYS if cells[d]["kind"] == kind and (d in unavailable or d in displaced)
+                  and d not in classes]
 
         def cost(targets):
             """Fewest dropped, then onto Recovery Days, then away from fixed and long days, then
@@ -889,10 +894,13 @@ class Week:
 
     def compose_strength(self, place, size, groups=icu.STRENGTH_PATTERNS, skip=(), session=True):
         """Picking rule 6: one Exercise per pattern in turn, least used first. In a Session (not an
-        Add-on) those that use weights come before any that don't, even ones used last week."""
+        Add-on) those that use weights come before any that don't, even ones used last week, and
+        core stands in for carry when the athlete avoids every carry."""
         moves = self.least_used(w for w in self.usable(place, "strength", "exercise")[0] if w["id"] not in skip)
         if session:
             moves.sort(key=unloaded)
+            if "carry" in icu.accepted_gaps(self.bank, self.profile):
+                groups = ["core" if g == "carry" else g for g in groups]
         return self.round_robin(moves, groups, "pattern", size)
 
     def compose_mobility(self, place, size=MOBILITY_SIZE, skip=()):

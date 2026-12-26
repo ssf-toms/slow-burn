@@ -318,6 +318,13 @@ class AvoidedExercises(Drafting):
         self.assertEqual(patterns, {"squat", "hinge", "push", "pull", "core"})
         self.assertEqual((plan["gaps"], plan["warnings"]), ([], []))
 
+    def test_core_stands_in_for_the_carries_they_avoid(self):
+        for avoid, core in ((self.CARRIES, 2), ([], 1), (self.CARRIES[:1], 1)):
+            mon = self.day(self.draft(rider(avoid=avoid)), "Mon")
+            patterns = [self.bank[i]["pattern"] for i in mon["workouts"] if self.bank[i]["sport"] == "strength"]
+            with self.subTest(avoid=avoid):
+                self.assertEqual((patterns.count("core"), patterns.count("squat"), len(patterns)), (core, 1, 6))
+
     def test_a_session_the_list_empties_says_why(self):
         everything = [i for i, w in self.bank.items() if icu.is_exercise(w) and w["sport"] == "strength"]
         gap = self.day(self.draft(rider(avoid=everything)), "Mon")["gap"]
@@ -366,6 +373,16 @@ class UnavailableDays(Drafting):
         plan = self.draft(profile, unavailable=["Wed"])
         self.assertEqual([self.day(plan, d)["session"] for d in ("Wed", "Fri", "Sun")], ["Recovery"] * 3)
         self.assertIn("dropped", self.day(plan, "Wed")["reason"])
+
+    def test_a_class_on_its_fixed_day_is_dropped_but_a_loose_activity_moves(self):
+        pilates = [{"id": "pilates", "name": "Pilates", "minutes": "45", "counts_as": "training"}]
+        for fixed, moves in (({"Mon": "other:pilates"}, False), ({}, True)):
+            profile = with_cells(rider(other=pilates, availability={"days_per_week": "6", "fixed": fixed}),
+                                 Mon="Other: other:pilates")
+            plan = self.draft(profile, unavailable=["Mon"])
+            with self.subTest(fixed=fixed):
+                self.assertEqual("Other" in self.sessions(plan), moves)
+                self.assertEqual("dropped" in self.day(plan, "Mon")["reason"], not moves)
 
     def test_quality_with_no_room_is_dropped(self):
         plan = self.draft(rider(), unavailable=["Tue", "Sat", "Sun"])
