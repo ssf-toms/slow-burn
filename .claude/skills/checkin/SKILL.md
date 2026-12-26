@@ -77,7 +77,7 @@ The client is `scripts/icu.py`. Run it from the repo root as `python3 scripts/ic
    - Write `ftp` from the profile if ride is tiered; leave it out otherwise.
    - In Reasoning, name each gap and what the user chose instead.
    - Run `git -C athlete log --oneline -10`. If a commit touching `profile.md` (a "Setup: …" commit) is newer than the last "Check-in" commit, say in Reasoning what changed in the profile.
-2. Run `python3 scripts/icu.py push-week athlete/weeks/<week>.md --dry-run`. Fix any plan problems it reports.
+2. Run `python3 scripts/icu.py push-week athlete/weeks/<week>.md --dry-run`. Fix any plan problems it reports. Read its week warnings too, and fix each one or tell the user why it stands.
 3. Run `python3 scripts/icu.py push-week athlete/weeks/<week>.md`.
 4. Confirm with `python3 scripts/icu.py events <Mon> <next Mon>`. Report any push errors.
 5. Commit both Week Records in the `athlete/` repo (`git -C athlete`) as "Check-in <week>: <Level>".

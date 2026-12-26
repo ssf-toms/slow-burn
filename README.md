@@ -20,6 +20,7 @@ The vocabulary is defined in [`GLOSSARY.md`](GLOSSARY.md), the rules in [`docs/p
 | `docs/` | Planning rules, the Athlete Profile and Week Record formats, ADRs |
 | `.claude/skills/` | The `/setup` skill that builds your profile and connects intervals.icu, the `/checkin` and `/adjust` skills that run the weekly conversation, and `/add-workout`, which adds a Personal Workout or Exercise |
 | `scripts/icu.py` | intervals.icu client: push a week, list events, rides and fitness |
+| `scripts/planner.py` | The planning rules in code, for solo planning: Ladder state, climbing, Load Warnings |
 | `examples/` | Invented Athlete Profiles and Week Records |
 | `athlete/` | **Yours**: your Athlete Profile, Week Records (`athlete/weeks/`) and Personal Workouts and Exercises (`athlete/bank/`). Ignored by this repo; `/setup` makes it its own private git repo |
 

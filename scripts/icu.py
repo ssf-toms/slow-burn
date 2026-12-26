@@ -15,7 +15,8 @@ Usage:
 Week Record format: docs/week-records.md. Workout Bank: bank/README.md, plus the
 athlete's Personal Workouts and Exercises in athlete/bank/ (or $ATHLETE_DIR/bank/).
 push-week checks the plan against the Athlete Profile (docs/athlete-profile.md),
-read from athlete/profile.md, or $ATHLETE_DIR/profile.md when that is set.
+read from athlete/profile.md, or $ATHLETE_DIR/profile.md when that is set. It refuses
+plan problems, and prints warnings about the week as a whole without stopping.
 Credentials: INTERVALS_ATHLETE_ID in .env; the API key in .intervals-key at the repo
 root (gitignored), or INTERVALS_API_KEY in the environment, which wins. The key is
 never read from .env. The /setup skill sets both up.
@@ -340,7 +341,7 @@ def parse_week(path):
         cells = [c.strip() for c in line.strip().strip("|").split("|")]
         if len(cells) != 6:
             raise PlanError(f"expected 6 columns: {line}")
-        day, date_s, session, workouts, addon, _done = cells
+        day, date_s, session, workouts, addon, done = cells
         session, _, place = session.partition("@")
         session, place = session.strip(), place.strip() or None
         date = start + dt.timedelta(days=DAYS.index(day))
@@ -355,7 +356,7 @@ def parse_week(path):
                 token, extend = m.group(1), (m.group(1), int(m.group(2)))
             ids.append(token)
         days.append(dict(day=day, date=date, session=session, place=place, workouts=ids,
-                         addon=split_top(addon), extend=extend))
+                         addon=split_top(addon), extend=extend, done=done))
     if [d["day"] for d in days] != DAYS:
         raise PlanError("Plan must list Mon..Sun once each, in order")
     return fm, days
@@ -561,6 +562,104 @@ def extended(workout_text, minutes):
     return workout_text.replace("\nCooldown", "\n" + block + "Cooldown", 1)
 
 
+# ── whole-week checks: warnings, never refusals ──────────────────────────
+LADDER_SPORTS = ("ride", "run")  # the sports with Ladders
+QUALITY_MAX = {"light": 1, "normal": 2, "push": 2}  # generation rule 2, docs/planning-rules.md
+STRENGTH_PATTERNS = ("squat", "hinge", "push", "pull", "carry", "core")
+# Endurance lengths by Level (picking rule 4, bank/README.md): minutes, but metres for swims.
+LENGTHS = {"ride": {"light": (50, 60), "normal": (60, 75), "push": (60, 75)},
+           "run": {"light": (35, 45), "normal": (45, 60), "push": (45, 70)},
+           "swim": {"light": (1500, 2000), "normal": (1800, 2500), "push": (1800, 2500)}}
+LONG_RIDE = 75  # minutes: at most one in a Normal week, at least one in a Push week
+LONG_RUN = 60   # a Push week's one long run is longer than this, the most a Normal run is
+
+
+def workout_length(w):
+    """An Endurance Workout's length as LENGTHS counts it, or None if its file doesn't say.
+    A swim's metres are only in its name ("Easy swim 1500 m")."""
+    if w["sport"] == "swim":
+        m = re.search(r"\b(\d{4}) m\b", w["name"])
+    else:
+        m = re.fullmatch(r"(\d+)", str(w["duration_min"]))
+    return int(m.group(1)) if m else None
+
+
+def quality_warnings(days, level, profile):
+    quality = [d["session"] == "Quality" for d in days]
+    # Generation rule 4 and the Adjustment rules (docs/planning-rules.md).
+    out = [f"Quality Sessions on consecutive days: {a['day']} and {b['day']}"
+           for a, b, both in zip(days, days[1:], map(all, zip(quality, quality[1:]))) if both]
+    # Generation rule 2: slots by Level, and only for Primary sports that have Ladders.
+    n, most = sum(quality), QUALITY_MAX[level]
+    count = f"{n} Quality Session{'' if n == 1 else 's'}"
+    if n and not any((profile.get("tiers") or {}).get(s) == "primary" for s in LADDER_SPORTS):
+        out.append(f"{count}: this profile has none, because neither ride nor run is Primary")
+    elif n > most:
+        out.append(f"{count}: a {level.capitalize()} week has at most {most}")
+    return out
+
+
+def endurance_warnings(days, bank, level):
+    planned = [(d["day"], bank[i]) for d in days for i in d["workouts"]
+               if i in bank and bank[i]["kind"] == "endurance"]
+    out, on = [], {}
+    for day, w in planned:
+        on.setdefault(w["id"], []).append(day)
+    # Picking rule 5 (bank/README.md): never the same Endurance Workout twice in a week.
+    out += [f"{wid} is planned more than once: {', '.join(at)}" for wid, at in on.items() if len(at) > 1]
+    # Picking rule 4: each Level's range.
+    lengths = {"ride": [], "run": [], "swim": []}
+    for day, w in planned:
+        sport, length = w["sport"], workout_length(w)
+        if sport not in LENGTHS or length is None:
+            continue
+        lengths[sport].append(length)
+        lo, hi = LENGTHS[sport][level]
+        unit = " m" if sport == "swim" else "′"
+        if not lo <= length <= hi:
+            out.append(f"{day}: {w['id']} is {length}{unit}: "
+                       f"{level.capitalize()} {sport}s are {lo}–{hi}{unit}")
+    # Picking rule 4: how many long ones. Which day is the long day isn't in the profile's fields.
+    long_rides = sum(n >= LONG_RIDE for n in lengths["ride"])
+    long_runs = sum(n > LONG_RUN for n in lengths["run"])
+    if level == "normal" and long_rides > 1:
+        out.append(f"{long_rides} rides of {LONG_RIDE}′: a Normal week has at most one")
+    if level == "push" and lengths["ride"] and not long_rides:
+        out.append(f"no {LONG_RIDE}′ ride: a Push week has at least one")
+    if level == "push" and lengths["run"] and long_runs != 1:
+        out.append(f"{long_runs or 'no'} long run{'s' if long_runs > 1 else ''} (over {LONG_RUN}′): "
+                   "a Push week has one")
+    return out
+
+
+def strength_warnings(days, bank):
+    """Picking rule 6 (bank/README.md), Balance: all the week's strength together covers every
+    pattern, except in a week whose only strength is an Add-on or two."""
+    def strength(ids):
+        return [bank[i] for i in ids if i in bank and bank[i]["sport"] == "strength"]
+    sessions = [strength(d["workouts"]) for d in days]
+    addons = [a for a in (strength(d["addon"]) for d in days) if a]
+    moves = [w for group in sessions + addons for w in group]
+    if not moves or (not any(sessions) and len(addons) <= 2):
+        return []
+    if not all(is_exercise(w) for w in moves):
+        return []  # a whole strength Workout has no patterns to check
+    missed = [p for p in STRENGTH_PATTERNS if p not in {w["pattern"] for w in moves}]
+    return [f"the week's strength misses {', '.join(missed)}"] if missed else []
+
+
+def week_warnings(days, bank, level, profile):
+    """Checks on the whole week, as sentences. They only warn: `push-week` still goes ahead."""
+    level = level if level in QUALITY_MAX else "normal"  # as ROUNDS does
+    out = (quality_warnings(days, level, profile) + endurance_warnings(days, bank, level)
+           + strength_warnings(days, bank))
+    # Generation rule 1 (docs/planning-rules.md). A day with no Session is an unplanned day in a
+    # partial week, which may have been one.
+    if all(d["session"] and d["session"] != "Recovery" for d in days):
+        out.append("no Recovery Day: every week has at least one")
+    return out
+
+
 def build_events(fm, days, bank, profile):
     week, level = fm["week"], fm["level"]
     bank = {**bank, **other_workouts(profile)}
@@ -655,9 +754,13 @@ def all_ext_ids(week, monday):
 # ── commands ─────────────────────────────────────────────────────────────
 def cmd_push_week(path, from_date=None, dry_run=False):
     fm, days = parse_week(path)
-    events, problems = build_events(fm, days, load_bank(), load_profile())
+    bank, profile = load_bank(), load_profile()
+    events, problems = build_events(fm, days, bank, profile)
     if problems:
         sys.exit("Plan problems:\n  " + "\n  ".join(problems))
+    warnings = week_warnings(days, bank, fm["level"], profile)
+    if warnings:
+        print("Week warnings (they don't stop the push):\n  " + "\n  ".join(warnings))
     week = fm["week"]
     cutoff = dt.date.fromisoformat(from_date) if from_date else None
     if cutoff:

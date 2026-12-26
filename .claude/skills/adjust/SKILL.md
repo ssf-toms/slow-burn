@@ -49,7 +49,7 @@ A same-day swap to the Alternative needs no reshuffle. Log it in Adjustments and
 
 1. Edit the Plan table in place.
 2. Append one dated line per change under Adjustments.
-3. Run `python3 scripts/icu.py push-week athlete/weeks/<week>.md --from <first changed date> --dry-run`, then run it for real.
+3. Run `python3 scripts/icu.py push-week athlete/weeks/<week>.md --from <first changed date> --dry-run`. Read its week warnings, and fix each one or tell the user why it stands. Then run it for real.
 4. Confirm with `python3 scripts/icu.py events <first changed date> <Sun>`.
 5. Commit in the `athlete/` repo (`git -C athlete`) as "Adjustment <week>: <short reason>".
 
