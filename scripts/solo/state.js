@@ -27,6 +27,7 @@ export const request = (more) => ({
   answers: { done: S.done, feel: S.feel, ftp: S.ftp, pace: S.pace },
   choices: { level: level(), away: S.away, ill: S.ill, ladders: S.ladders, start: S.start },
   ...(S.days ? { days: S.days } : {}),
+  ...(S.rides?.found ? { found: S.rides.found } : {}),
   ...more,
 });
 

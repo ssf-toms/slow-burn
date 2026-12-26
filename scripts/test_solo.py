@@ -316,6 +316,35 @@ class Rides(Page):
         self.assertNotIn(KEY, json.dumps(got))
 
 
+class TwoTabs(Rides):
+    """What one tab found on intervals.icu is that tab's, whatever another one asks."""
+    def tired(self):
+        days = [SUNDAY - dt.timedelta(days=n) for n in range(50)]
+        return [{"id": str(d), "ctl": 40, "atl": 65, "rampRate": 2, "weight": 70} for d in days]
+
+    def test_a_second_tab_does_not_take_the_load_warning_away(self):
+        self.connect([self.ride("2026-10-27", 57)], self.tired())
+        got = self.rides()
+        body = {"last": self.post("/api/start")["last"], "found": got["found"], "choices": {"level": "normal"},
+                "answers": {"done": WEEK_44}}  # the other tab opens in between
+        choices = self.post("/api/choices", body)
+        self.assertEqual((choices["recommended"], choices["loadWarning"]), ("light", True))
+        self.assertFalse(self.post("/api/choices", {**body, "found": None})["loadWarning"])
+        days = [d["row"] for d in self.post("/api/draft", body)["days"]]
+        self.post("/api/save", {**body, "days": days})
+        self.assertEqual(planner.load_records()[-1]["load_warning"], "form <= -20; overridden")
+        self.assertIn("Rides (intervals.icu): 1 ride, 0 h 57 min", self.last.read_text(encoding="utf-8"))
+
+    def test_what_was_found_for_another_week_is_left_out_and_nonsense_refused(self):
+        self.connect([], self.tired())
+        found = self.rides()["found"]
+        self.assertFalse(self.post("/api/choices", {"found": {**found, "week": "2026-W01"}})["loadWarning"])
+        for bad in ("x", {**found, "count": "1"}, {**found, "fitness": [{"id": "2026-99-01", "ctl": 1, "atl": 1, "rampRate": 1}]},
+                    {**found, "fitness": [{"id": "2026-11-01", "ctl": "1", "atl": 1, "rampRate": 1}]}, {**found, "fitness": 5}):
+            with self.subTest(bad):
+                self.post("/api/choices", {"found": bad}, status=422)
+
+
 class Planning(Page):
     """Screens 2 and 3."""
     def said(self, level="normal", done=None, **choices):

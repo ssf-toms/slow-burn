@@ -8,6 +8,7 @@ A request holds what the person has said so far. Each part can be left out until
   choices   screen 2: level, away [day, ...], ill, ladders ("keep" or "drop"), start {sport:
             experience}, where a sport's steps start when the Records don't say
   days      screen 3: the seven rows, from the `row` of each day
+  found     what /api/rides found on intervals.icu, as it gave it: each tab keeps its own
 """
 import datetime as dt
 import re
@@ -21,9 +22,9 @@ MARKS = ("done", "partly", "missed", "swapped")
 SPORT_NOUNS = {"ride": "A ride", "run": "A run", "swim": "A swim"}
 RIDE_DONE = 0.8  # of the planned minutes: a shorter ride is left for the person to judge
 FTP_RANGE = (50, 600)
+FITNESS = ("ctl", "atl", "rampRate")  # what the Load Warnings read of a day on intervals.icu
 # Why a save wasn't committed, when that's how it should be: without git it only saves (spec decision 11).
 NO_HISTORY = re.compile(r"(isn't a git repo|git isn't installed)\.$")
-found = {}  # what /api/rides last got from intervals.icu, for the requests after it: {week, rides, fitness}
 
 
 class Checkin:
@@ -58,6 +59,7 @@ class Checkin:
         self.read_answers(part(body, "answers", dict))
         self.read_choices(part(body, "choices", dict))
         self.rows = body.get("days")
+        self.found = read_found(part(body, "found", dict), self.last)
 
     # ── what the person said ──
     def read_answers(self, answers):
@@ -190,10 +192,7 @@ class Checkin:
         return new
 
     def warnings(self):
-        return planner.load_warnings(self.records, found.get("fitness") if self.found_now() else None, self.profile)
-
-    def found_now(self):
-        return bool(self.last) and found.get("week") == self.last["week"]
+        return planner.load_warnings(self.records, self.found and self.found["fitness"], self.profile)
 
     def recommended(self):
         """(Level, why). Light when a Load Warning triggers (docs/planning-rules.md)."""
@@ -254,6 +253,27 @@ def part(body, name, kind):
     return value
 
 
+def read_found(found, last):
+    """What /api/rides found, sent back: None without it, or when it's about another week."""
+    if not found or not last or found.get("week") != last["week"]:
+        return None
+
+    def number(value):
+        return type(value) in (int, float)
+
+    def date(value):
+        try:
+            return str(dt.date.fromisoformat(value)) == value
+        except (TypeError, ValueError):
+            return False
+    rows = part(found, "fitness", list)
+    if type(found.get("count")) is not int or type(found.get("minutes")) is not int or not all(
+            isinstance(w, dict) and date(w.get("id"))
+            and all(w.get(k) is None or number(w[k]) for k in FITNESS) for w in rows):
+        raise icu.PlanError("The page sent something that can't be read. Reload it.")
+    return dict(found, fitness=rows)
+
+
 def new_ftp(value):
     text = str(value or "").strip()
     if not text:
@@ -284,7 +304,6 @@ def review_lines(path):
 # ── the answers ──────────────────────────────────────────────────────────
 def start(body, today):
     """Everything the page needs to open."""
-    found.clear()
     connected = is_connected()
     if not (icu.athlete_dir() / "profile.md").exists():
         return dict(problem="no-profile", folder=str(icu.athlete_dir()), connected=connected)
@@ -322,9 +341,8 @@ def is_connected():
 
 
 def rides(body, today):
-    """Last week's rides by day, and the fitness numbers the Load Warnings need."""
+    """Last week's rides by day, and `found`: what the requests after this one need of them."""
     c = Checkin(body, today)
-    found.clear()
     if not is_connected() or "ride" not in (c.profile.get("tiers") or {}):
         return dict(connected=False)
     if not c.last:
@@ -335,11 +353,12 @@ def rides(body, today):
         fitness = icu.fitness(today - dt.timedelta(days=planner.HISTORY_DAYS + 7), today)
     except icu.ApiError as e:
         return dict(connected=True, error=str(e), days={})
-    found.update(week=c.last["week"], rides=done, fitness=fitness)
+    found = dict(week=c.last["week"], count=len(done), minutes=sum(map(ride_minutes, done)),
+                 fitness=[{k: w.get(k) for k in ("id", *FITNESS)} for w in fitness])
     days = {}
     for d in c.last["days"]:
         planned = [c.bank[i] for i in d["workouts"] if c.bank.get(i, {}).get("sport") == "ride"]
-        took = [round((a.get("moving_time") or 0) / 60) for a in done if a["start_date_local"][:10] == str(d["date"])]
+        took = [ride_minutes(a) for a in done if a["start_date_local"][:10] == str(d["date"])]
         if took:
             text = f"{listed(f'{n} min' for n in took)} ride{'s' if len(took) > 1 else ''} found"
         elif planned and d["date"] <= today:
@@ -348,7 +367,11 @@ def rides(body, today):
             continue
         days[d["day"]] = dict(text=text, done=bool(planned and took) and sum(took) >= RIDE_DONE * sum(
             map(solo_week.minutes, planned)))
-    return dict(connected=True, days=days)
+    return dict(connected=True, days=days, found=found)
+
+
+def ride_minutes(activity):
+    return round((activity.get("moving_time") or 0) / 60)
 
 
 def review(body, today):
@@ -576,10 +599,9 @@ def last_review(c):
 def rides_line(c):
     if "ride" not in (c.profile.get("tiers") or {}):
         return None
-    if not c.found_now():
+    if not c.found:
         return "Rides: reported by hand"
-    total = sum(round((a.get("moving_time") or 0) / 60) for a in found["rides"])
-    n = len(found["rides"])
+    n, total = c.found["count"], c.found["minutes"]
     return f"Rides (intervals.icu): {n} ride{'' if n == 1 else 's'}, {total // 60} h {total % 60:02d} min"
 
 
