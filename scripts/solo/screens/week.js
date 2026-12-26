@@ -57,7 +57,7 @@ function dayBody(d) {
   if (S.saved) return instructions(d);
   const empty = d.look === "gap";
   return [
-    instructions(d, (part, move) => moveSwap(d, part, move)),
+    instructions(d, (part, exercise) => exerciseSwap(d, part, exercise)),
     h("div", { class: "acts" },
       second(empty ? `Choose something for ${d.name}` : `Swap ${d.name}'s Session`, () => openSwap(d.day), { id: `swap-${d.day}`, "aria-expanded": String(boxOpen("swap", d.day)) }),
       empty || d.look === "rest" ? null : second("Move it to another day", () => openMove(d.day), { id: `move-${d.day}`, "aria-expanded": String(boxOpen("move", d.day)) })),
@@ -74,17 +74,17 @@ function dayBody(d) {
   ];
 }
 
-/** The Swap button of one move, and its list when it's open. */
-function moveSwap(d, part, move) {
-  const id = `swap-${d.day}-${move.id}`, isOpen = boxOpen("exercise", d.day, move.id);
+/** The Swap button of one exercise, and its list when it's open. */
+function exerciseSwap(d, part, exercise) {
+  const id = `swap-${d.day}-${exercise.id}`, isOpen = boxOpen("exercise", d.day, exercise.id);
   return [
-    link(["Swap", hidden(` ${move.name}`)], () => openBox("exercise", `#${id}`, d.day, move.id), { id, "aria-expanded": String(isOpen) }),
+    link(["Swap", hidden(` ${exercise.name}`)], () => openBox("exercise", `#${id}`, d.day, exercise.id), { id, "aria-expanded": String(isOpen) }),
     isOpen ? optionsBox({
-      heading: `Instead of ${move.name}`,
-      text: part.mobility ? "Other gentle moves you have what you need for:" : `These are also ${move.pattern} moves (${move.about}), and you have what they need:`,
+      heading: `Instead of ${exercise.name}`,
+      text: part.mobility ? "Other gentle exercises you have what you need for:" : `These are also ${exercise.pattern} exercises (${exercise.about}), and you have what they need:`,
       options: S.box.options.filter((o) => o.same), more: S.box.options.filter((o) => !o.same),
-      choose: (o) => change([o.row], `${move.name} is now: ${o.title}.`, `#day-${d.day}`),
-      close: () => closeBox(`#${id}`), closeText: `Keep ${move.name}`,
+      choose: (o) => change([o.row], `${exercise.name} is now: ${o.title}.`, `#day-${d.day}`),
+      close: () => closeBox(`#${id}`), closeText: `Keep ${exercise.name}`,
     }) : null,
   ];
 }

@@ -6,8 +6,8 @@ import { term } from "./terms.js";
 const SHORT = { quality: "Hard", test: "Test", endurance: "Easy", strength: "Strength", mobility: "Mobility", walk: "Walk", rest: "Rest", other: "Other", gap: "Empty" };
 const heat = (percent) => `var(--${percent <= 61 ? "sage" : percent <= 76 ? "saffron" : "ember"})`;
 
-/** What to do on a day. `swapMove(part, move)` can add something to each move of a composed Session. */
-export function instructions(d, swapMove) {
+/** What to do on a day. `swapExercise(part, exercise)` can add something to each exercise of a composed Session. */
+export function instructions(d, swapExercise) {
   if (d.look === "gap" && !d.session) return [h("p", null, "Nothing is planned for this day.")];  // a week that was started partway
   if (d.look === "gap") return [h("p", null, d.gap || "This day has a Session in your usual week, but nothing is chosen for it."), h("p", null, "It stays empty until you choose something. Slow Burn never makes a workout up: it only picks from the ", term("bank"), ".")];
   if (d.look === "rest") return [h("p", null, "Nothing to do. Rest is part of the plan.")];
@@ -16,7 +16,7 @@ export function instructions(d, swapMove) {
     d.look === "endurance" ? h("p", null, "This is an ", term("endurance"), " Session.") : null,
     d.place ? h("p", null, "Place: ", h("b", null, d.place)) : null,
     d.gap ? h("p", null, d.gap) : null,
-    d.parts.map((p) => PARTS[p.type](p, swapMove)),
+    d.parts.map((p) => PARTS[p.type](p, swapExercise)),
     d.alternative ? h("p", null, term("alternative"), ` on the day: ${d.alternative}.`) : null,
   ];
 }
@@ -32,14 +32,14 @@ const PARTS = {
       h("ul", null, g.steps.map((s) => h("li", null, `${s.length} ${s.effort} (${s.target})`)))))),
     h("p", null, term("watts", "What do the watts mean?")),
   ],
-  moves: (p, swapMove) => [
+  exercises: (p, swapExercise) => [
     p.title ? h("h3", null, p.title) : null,
     p.field === "addon" ? h("p", null, `${p.rounds} rounds of this `, term("addon"), ".")
       : p.mobility ? h("p", null, `Do ${p.rounds} `, term("rounds"), ", slowly. ", term("mobility"), " should never hurt.")
-        : h("p", null, `Do ${p.rounds} `, term("rounds"), " of these moves. Pick a weight that leaves you able to do two or three more."),
-    h("ol", { class: "moves" }, p.moves.map((m) => {
-      const [act, box] = swapMove?.(p, m) || [];
-      return h("li", null, h("div", { class: "mv" }, h("div", null, h("b", null, m.name), `, ${m.amount}`, h("br"), m.cue), act), box);
+        : h("p", null, `Do ${p.rounds} `, term("rounds"), " of these exercises. Pick a weight that leaves you able to do two or three more."),
+    h("ol", { class: "exercises" }, p.exercises.map((m) => {
+      const [act, box] = swapExercise?.(p, m) || [];
+      return h("li", null, h("div", { class: "ex" }, h("div", null, h("b", null, m.name), `, ${m.amount}`, h("br"), m.cue), act), box);
     })),
   ],
 };

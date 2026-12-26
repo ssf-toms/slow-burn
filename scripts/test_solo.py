@@ -419,8 +419,8 @@ class Draft(Planning):
                                                          "target": "253 watts", "effort": "very hard"})
         run = view["days"][3]["parts"]
         self.assertEqual(run[0]["items"][0], "Warm-up: 15 min easy (5:20–5:40/km), with 4 × 20 s strides at the end.")
-        addon = next(p for p in view["days"][2]["parts"] if p["type"] == "moves")
-        self.assertEqual((addon["field"], addon["rounds"], len(addon["moves"])), ("addon", 3, 3))
+        addon = next(p for p in view["days"][2]["parts"] if p["type"] == "exercises")
+        self.assertEqual((addon["field"], addon["rounds"], len(addon["exercises"])), ("addon", 3, 3))
 
     def test_a_missing_pace_is_put_in_plain_words(self):
         path = self.dir / "profile.md"

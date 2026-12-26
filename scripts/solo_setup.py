@@ -17,7 +17,7 @@ import solo_profile
 import solo_templates
 from solo_checkin import FTP_RANGE, NO_HISTORY, part
 from solo_profile import LEVELS
-from solo_week import DAY_NAMES, KIT, PATTERNS, listed
+from solo_week import DAY_NAMES, EQUIPMENT, PATTERNS, listed
 
 ENV_FILE = icu.ROOT / ".env"
 GUIDE = icu.ROOT / "docs" / "intervals-icu.md"
@@ -25,7 +25,7 @@ TIERS = ("primary", "secondary", "occasional")
 HEART_RANGE = (80, 230)
 DAYS_A_WEEK = ("3", "4", "5", "6")
 TYPED = ("easy_run_pace", "threshold_run_pace", "ftp", "lthr", "max_hr")
-NAMES = {"experience": "experience", "avoid": "list of moves to avoid", "easy_run_pace": "easy run pace",
+NAMES = {"experience": "experience", "avoid": "list of exercises to avoid", "easy_run_pace": "easy run pace",
          "threshold_run_pace": "threshold run pace", "pairings": "pairings", "alternatives": "Alternatives",
          "ftp": "FTP", "lthr": "threshold heart rate", "max_hr": "maximum heart rate"}
 # The pairings there can be, in the order they're done.
@@ -205,7 +205,7 @@ class Form:
             raise bad()
         for i in sent:
             if not icu.is_exercise(self.bank.get(i, {})):
-                self.error("avoid", f"“{i}” is on your list of moves to avoid, but there's no such move. Take it off the list.")
+                self.error("avoid", f"“{i}” is on your list of exercises to avoid, but there's no such exercise. Take it off the list.")
         return list(dict.fromkeys(sent))
 
     @staticmethod
@@ -242,11 +242,11 @@ class Form:
         an unknown field or Equipment tag, stays."""
         f, old = self.form, self.old
         others = {o.get("id"): o for o in old.get("other") or []}
-        kits = old.get("places") or {}
+        places = old.get("places") or {}
         tiers = {a: t for a, t in (old.get("tiers") or {}).items() if a not in solo_templates.ACTIVITIES or t not in TIERS}
 
         def tags(p):
-            had = [t for t in kits.get(p["name"]) or [] if t in p["tags"] or t not in icu.EQUIPMENT_TAGS]
+            had = [t for t in places.get(p["name"]) or [] if t in p["tags"] or t not in icu.EQUIPMENT_TAGS]
             return had + [t for t in p["tags"] if t not in had]
         new = dict(
             old, tiers=in_order({**tiers, **f["tiers"]}, old.get("tiers")),
@@ -277,7 +277,7 @@ class Form:
         f, profile, bank = self.form, self.profile, self.bank
         shown = {field: asked(field, f["tiers"]) for field in NAMES}
         if not f["places"]:  # nothing can be said about the days without a place
-            return dict(shown=shown, errors=self.errors, problems=[], removed=self.removed(), gaps=[], moves=self.moves(),
+            return dict(shown=shown, errors=self.errors, problems=[], removed=self.removed(), gaps=[], exercises=self.exercises(),
                         fixed=[], pairings=self.pairings(),
                         days={l: {d: [self.current(f["templates"][l][d])] for d in icu.DAYS} for l in LEVELS})
         fixed = solo_templates.fixed_options(profile, bank)
@@ -292,7 +292,7 @@ class Form:
             self.error("threshold_run_pace", "Until this is filled in, your hard runs are planned as easy ones.", False)
         days = {level: {day: self.day_options(level, day) for day in icu.DAYS} for level in LEVELS}
         return dict(shown=shown, errors=self.errors, problems=solo_templates.problems(profile, bank),
-                    removed=self.removed(), gaps=solo_templates.gaps(profile, bank), moves=self.moves(), fixed=fixed,
+                    removed=self.removed(), gaps=solo_templates.gaps(profile, bank), exercises=self.exercises(), fixed=fixed,
                     pairings=self.pairings(), days=days)
 
     def current(self, text):
@@ -321,19 +321,19 @@ class Form:
             out.append(dict(value=value, label=f"{names[0][:1].upper()}{names[0][1:]}, then {names[1]}"))
         return out
 
-    def moves(self):
+    def exercises(self):
         """The Exercises to choose from for `avoid`: those a Place has the Equipment for."""
-        kits = [set(p["tags"]) for p in self.form["places"]]
+        equipment = [set(p["tags"]) for p in self.form["places"]]
         wanted = {"mobility": "mobility" in self.form["tiers"]}
         groups = []
         for pattern, (name, what) in PATTERNS.items():
-            moves = [dict(id=w["id"], name=w["name"]) for w in self.bank.values() if icu.is_exercise(w)
+            exercises = [dict(id=w["id"], name=w["name"]) for w in self.bank.values() if icu.is_exercise(w)
                      and w["pattern"] == pattern and (w["id"] in self.form["avoid"] or wanted.get(
-                         pattern, "strength" in self.form["tiers"]) and any(set(icu.needed_equipment(w)) <= k for k in kits))]
-            if moves:
-                groups.append(dict(name=name, text=what, moves=moves))
+                         pattern, "strength" in self.form["tiers"]) and any(set(icu.needed_equipment(w)) <= tags for tags in equipment))]
+            if exercises:
+                groups.append(dict(name=name, text=what, exercises=exercises))
         unknown = [dict(id=i, name=i) for i in self.form["avoid"] if not icu.is_exercise(self.bank.get(i, {}))]
-        return groups + ([dict(name="unknown", text="not in the Workout Bank", moves=unknown)] if unknown else [])
+        return groups + ([dict(name="unknown", text="not in the Workout Bank", exercises=unknown)] if unknown else [])
 
     def removed(self):
         """What the save takes out because its question no longer applies, in words."""
@@ -381,7 +381,7 @@ def setup(body, today):
     out = dict(exists=bool(was), version=was["version"] if was else None, folder=str(icu.athlete_dir()),
                starters=[dict(id=i, name=s["name"], text=s["text"]) for i, s in STARTERS.items()],
                activities=[dict(id=a, name=n) for a, n in solo_templates.ACTIVITIES.items()],
-               equipment=[dict(id=t, name=n[:1].upper() + n[1:]) for t, n in KIT.items()])
+               equipment=[dict(id=t, name=n[:1].upper() + n[1:]) for t, n in EQUIPMENT.items()])
     return Form(form, old, icu.load_bank()).answer(**out) if form else dict(out, form=None, view=None)
 
 

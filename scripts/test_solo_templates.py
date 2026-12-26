@@ -124,7 +124,7 @@ class Choosing(Templates):
 
     def test_labels_are_in_plain_words(self):
         labels = {o["value"]: o["label"] for o in solo_templates.options(self.profile(), self.bank, "push", "Wed")}
-        self.assertEqual(labels["Endurance: ride (alt: run) + Add-on"], "Easy ride (or a run), then a few strength moves")
+        self.assertEqual(labels["Endurance: ride (alt: run) + Add-on"], "Easy ride (or a run), then a few strength exercises")
         self.assertEqual(labels["Strength: mobility, strength"], "Mobility, then strength")
         self.assertEqual(labels["Quality: ride"], "Hard ride")
 

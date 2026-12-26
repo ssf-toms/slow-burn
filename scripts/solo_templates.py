@@ -10,7 +10,7 @@ any more. It follows the generation rules in docs/planning-rules.md, which it mu
 """
 import icu
 import planner
-from solo_week import DAY_NAMES, KIT, PATTERNS, listed
+from solo_week import DAY_NAMES, EQUIPMENT, PATTERNS, listed
 
 LEVELS = tuple(icu.ROUNDS)
 FEWER = {"light": 2, "normal": 1, "push": 0}  # generation rule 1: training days below days_per_week
@@ -38,25 +38,25 @@ def training_days(profile, level):
 
 
 # ── what the Bank can fill, by Place ─────────────────────────────────────
-def usable(profile, bank, kit, sport, kind):
+def usable(profile, bank, tags, sport, kind):
     avoid = set(profile.get("avoid") or [])
     return [w for w in bank.values() if w["sport"] == sport and w["kind"] == kind and w["id"] not in avoid
-            and set(icu.needed_equipment(w)) <= kit]
+            and set(icu.needed_equipment(w)) <= tags]
 
 
 def fillable(profile, bank, place, activity, kind):
     """Whether the Bank has something for an activity at a Place. A missing pace doesn't count:
     that's for the person to fill in, not a day to change."""
-    kit = icu.places(profile)[place]
+    tags = icu.places(profile)[place]
     if activity == planner.REST or activity.startswith(icu.OTHER):
         return True
     if activity == "strength":
         least = icu.ADD_ON_BLOCK if kind == "Add-on" else icu.STRENGTH_BLOCK
-        return len(usable(profile, bank, kit, activity, "exercise")) >= least[0]
+        return len(usable(profile, bank, tags, activity, "exercise")) >= least[0]
     if activity == icu.MOBILITY:
-        return bool(usable(profile, bank, kit, activity, "mobility")) \
-            or len(usable(profile, bank, kit, activity, "exercise")) >= icu.MOBILITY_BLOCK[0]
-    return bool(usable(profile, bank, kit, activity, {"walk": "recovery"}.get(
+        return bool(usable(profile, bank, tags, activity, "mobility")) \
+            or len(usable(profile, bank, tags, activity, "exercise")) >= icu.MOBILITY_BLOCK[0]
+    return bool(usable(profile, bank, tags, activity, {"walk": "recovery"}.get(
         activity, "quality" if kind == "Quality" else "endurance")))
 
 
@@ -77,7 +77,7 @@ def label(cell, profile):
     if kind in ("Quality", "Endurance"):
         names = [f"{'hard' if kind == 'Quality' else 'easy'} {n}" for n in names]
     out = " or ".join(names) + (f" (or a {NOUNS.get(cell['alt'], cell['alt'])})" if cell["alt"] else "") \
-        + (", then a few strength moves" if cell["addon"] else "") + (f", at {cell['place']}" if cell["place"] else "")
+        + (", then a few strength exercises" if cell["addon"] else "") + (f", at {cell['place']}" if cell["place"] else "")
     return out[:1].upper() + out[1:]
 
 
@@ -128,11 +128,11 @@ def cell_problems(cell, profile, bank, day):
         out.append(f"{ACTIVITIES.get(cell['alt'], cell['alt']).lower()} isn't something you do any more")
     if cell["addon"]:
         if kind != "Endurance":
-            out.append("strength moves can only follow an easy ride, run or swim")
+            out.append("strength exercises can only follow an easy ride, run or swim")
         elif "strength" not in tiered:
             out.append("strength isn't something you do any more")
         elif not fillable(profile, bank, cell["place"] or default, "strength", "Add-on"):
-            out.append(f"no strength moves fit the equipment {at(cell['place'] or default)}")
+            out.append(f"no strength exercises fit the equipment {at(cell['place'] or default)}")
     return out
 
 
@@ -291,21 +291,21 @@ def fixed_options(profile, bank):
 def gaps(profile, bank):
     """What the Bank can't serve at any Place, one sentence each. A pattern or area that only
     `avoid` empties is accepted, and isn't one (docs/athlete-profile.md)."""
-    kits, tiered, out = icu.places(profile).values(), tiers(profile), []
+    places, tiered, out = icu.places(profile).values(), tiers(profile), []
     plain = {**profile, "avoid": []}
 
     def fits(sport, kind, avoid=False):
-        return [w for kit in kits for w in usable(profile if avoid else plain, bank, kit, sport, kind)]
+        return [w for tags in places for w in usable(profile if avoid else plain, bank, tags, sport, kind)]
     for s in (s for s in SPORTS if s in tiered):
         if not fits(s, "endurance"):
             needs = {t for w in bank.values() if w["sport"] == s and w["kind"] == "endurance" for t in icu.needed_equipment(w)}
-            out.append(f"{ACTIVITIES[s]} can't be planned: every {s} needs {listed(KIT[t] for t in sorted(needs))}.")
+            out.append(f"{ACTIVITIES[s]} can't be planned: every {s} needs {listed(EQUIPMENT[t] for t in sorted(needs))}.")
         elif tiered[s] == "primary" and s not in planner.LADDERS:
             out.append(f"There are no hard {s}s yet, so {ACTIVITIES[s].lower()} is always easy.")
     if "strength" in tiered:
         have = {w["pattern"] for w in fits("strength", "exercise")}
-        out += ["No {} move fits your equipment ({}).".format(*PATTERNS[p]) for p in icu.STRENGTH_PATTERNS if p not in have]
+        out += ["No {} exercise fits your equipment ({}).".format(*PATTERNS[p]) for p in icu.STRENGTH_PATTERNS if p not in have]
     if icu.MOBILITY in tiered and not fits(icu.MOBILITY, "mobility"):
         have = {w.get("area") for w in fits(icu.MOBILITY, "exercise")}
-        out += [f"No mobility move for the {a} fits your equipment." for a in icu.AREAS if a not in have]
+        out += [f"No mobility exercise for the {a} fits your equipment." for a in icu.AREAS if a not in have]
     return out

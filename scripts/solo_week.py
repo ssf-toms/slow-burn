@@ -24,7 +24,7 @@ PATTERNS = {"squat": ("squat", "bending the knees, like sitting down and standin
             "carry": ("carry", "walking or crawling under load"),
             "core": ("core", "keeping your middle steady"),
             "mobility": ("mobility", "slow and gentle")}
-KIT = {"bodyweight": "just your body", "bands": "bands", "band-anchor": "somewhere to anchor a band",
+EQUIPMENT = {"bodyweight": "just your body", "bands": "bands", "band-anchor": "somewhere to anchor a band",
        "kettlebell": "a kettlebell", "dumbbells": "dumbbells", "barbell": "a barbell", "bench": "a bench",
        "cable": "a cable station", "pull-up-bar": "a pull-up bar", "machines": "weight machines",
        "smart-trainer": "a smart trainer", "pool": "a pool", "hr-strap": "a heart rate strap"}
@@ -63,9 +63,9 @@ def dates_text(start):
 
 
 # ── plain words ──────────────────────────────────────────────────────────
-def kit_text(tags):
+def equipment_text(tags):
     """"kettlebell, bench" as "a kettlebell and a bench"."""
-    return listed(KIT.get(t.strip(), t.strip()) for t in tags.split(","))
+    return listed(EQUIPMENT.get(t.strip(), t.strip()) for t in tags.split(","))
 
 
 def full_days(text):
@@ -85,7 +85,7 @@ def words(text, bank):
             rest = say(name, *m.groups())
             break
     else:
-        rest = re.sub(r"[a-z0-9]+(?:-[a-z0-9]+)+", lambda m: name(m[0]) if m[0] in bank else KIT.get(m[0], m[0]), rest)
+        rest = re.sub(r"[a-z0-9]+(?:-[a-z0-9]+)+", lambda m: name(m[0]) if m[0] in bank else EQUIPMENT.get(m[0], m[0]), rest)
         for field, called in PACE_NAMES.items():
             rest = rest.replace(field, f"your {called} in the profile")
         rest = re.sub(r"\b([Tt])he Bank\b", r"\1he Workout Bank", rest)
@@ -95,7 +95,7 @@ def words(text, bank):
 
 def _patterns_missed(_name, patterns):
     return "This week's strength has no " + listed(
-        "{} move ({})".format(*PATTERNS[p]) if p in PATTERNS else p for p in patterns.split(", ")) + "."
+        "{} exercise ({})".format(*PATTERNS[p]) if p in PATTERNS else p for p in patterns.split(", ")) + "."
 
 
 # Each warning of icu.plan_problems and icu.week_warnings that would read badly as it is.
@@ -116,10 +116,10 @@ WORDING = [(re.compile(pattern, re.S), say) for pattern, say in (
         f"{name(i)} goes by your {PACE_NAMES[pace]}, which isn't in your profile yet. Go by feel instead: "
         f"{PACE_BY_FEEL[pace]}."),
     (r"(\S+) needs (.+) \(not at (.+)\)", lambda name, i, tags, place:
-        f"{name(i)} needs {kit_text(tags)}, which your profile doesn't list at {place}."),
+        f"{name(i)} needs {equipment_text(tags)}, which your profile doesn't list at {place}."),
     (r"(\S+) is for (.+) weeks only", lambda name, i, levels:
         f"{name(i)} is meant for {' or '.join(l.capitalize() for l in levels.split('/'))} weeks only."),
-    (r"(\S+) is on the profile's avoid list", lambda name, i: f"{name(i)} is on your list of moves to avoid."),
+    (r"(\S+) is on the profile's avoid list", lambda name, i: f"{name(i)} is on your list of exercises to avoid."),
     (r"(\S+) is in the row twice", lambda name, i: f"{name(i)} is in there twice."),
     (r"(.+) is not an allowed pairing .*", lambda name, sports:
         f"Your profile doesn't put {listed(sports.split(' + '))} together on one day."),
@@ -130,7 +130,7 @@ WORDING = [(re.compile(pattern, re.S), say) for pattern, say in (
     (r"Add-on only allowed on .*", lambda name: "A Strength Add-on only goes after an easy Session."),
     (r"no (\S+) (?:Workout|Exercise) fits.*?: they need (.+)", lambda name, sport, needs:
         f"Every {sport} Slow Burn has needs something you don't have: " + listed(
-            f"your {PACE_NAMES[n]} in the profile" if n in PACE_NAMES else KIT.get(n, n)
+            f"your {PACE_NAMES[n]} in the profile" if n in PACE_NAMES else EQUIPMENT.get(n, n)
             for n in needs.split(", ")) + "."),
 )]
 
@@ -147,10 +147,10 @@ def minutes(w):
     return int(m[0]) if m else 0
 
 
-def round_minutes(moves, rounds, each=1.2):
-    """About how long a composed block takes, to 5 minutes. Moves have reps or a hold, not a
+def round_minutes(exercises, rounds, each=1.2):
+    """About how long a composed block takes, to 5 minutes. Exercises have reps or a hold, not a
     length: `each` is the minutes for one with the change to the next. Then there's a rest."""
-    return max(5, 5 * round(rounds * (each * moves + 1.25) / 5))
+    return max(5, 5 * round(rounds * (each * exercises + 1.25) / 5))
 
 
 def rounds_of(group, level):
@@ -225,7 +225,7 @@ def day_summary(d, bank, level):
     if hard:
         parts.append(f"{hard} hard, {session} min in all")
     elif blocks:
-        parts += [f"{len(g)} {'gentle ' if g.mobility else ''}moves, {rounds_of(g, level)} rounds" for g in blocks]
+        parts += [f"{len(g)} {'gentle ' if g.mobility else ''}exercises, {rounds_of(g, level)} rounds" for g in blocks]
         parts.append(f"about {session} min")
     elif session:
         parts.append(f"{session} min{', easy' if d['session'] == 'Endurance' else ''}")
@@ -304,19 +304,19 @@ def amount(e):
     return text + (" each side" if side else "")
 
 
-def moves_part(exercises, rounds, field, title=None):
-    return dict(type="moves", title=title, field=field, rounds=rounds, mobility=icu.is_mobility(exercises[0]),
-                moves=[dict(id=e["id"], name=e["name"], amount=amount(e), cue=e["cue"],
+def exercises_part(exercises, rounds, field, title=None):
+    return dict(type="exercises", title=title, field=field, rounds=rounds, mobility=icu.is_mobility(exercises[0]),
+                exercises=[dict(id=e["id"], name=e["name"], amount=amount(e), cue=e["cue"],
                             pattern=PATTERNS[e["pattern"]][0], about=PATTERNS[e["pattern"]][1]) for e in exercises])
 
 
 def day_parts(d, bank, profile, level):
-    """What to do on the day, in order: text, list, ride and moves parts."""
+    """What to do on the day, in order: text, list, ride and exercises parts."""
     parts = []
     groups = day_groups(d, bank)
     for g in groups:
         if isinstance(g, icu.Block):
-            parts.append(moves_part(g, rounds_of(g, level), "workouts", group_title(g) if len(groups) > 1 else None))
+            parts.append(exercises_part(g, rounds_of(g, level), "workouts", group_title(g) if len(groups) > 1 else None))
             continue
         if len(groups) > 1:
             parts.append(dict(type="heading", text=g["name"]))
@@ -331,7 +331,7 @@ def day_parts(d, bank, profile, level):
             parts.append(dict(type="ride", groups=ride_steps(text, profile)))
     addon = [bank[i] for i in d["addon"] if i in bank and icu.is_exercise(bank[i])]
     if addon:
-        parts.append(moves_part(addon, icu.ROUNDS.get(level, icu.ROUNDS["normal"]), "addon", "Straight after: Strength Add-on"))
+        parts.append(exercises_part(addon, icu.ROUNDS.get(level, icu.ROUNDS["normal"]), "addon", "Straight after: Strength Add-on"))
     return parts
 
 

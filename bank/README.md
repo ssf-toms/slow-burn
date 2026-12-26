@@ -186,7 +186,7 @@ By pattern and Equipment set. `*` marks a band move that also needs `band-anchor
 | hamstrings | [hamstring-fold](exercises/hamstring-fold.md) | [band-hamstring-stretch](exercises/band-hamstring-stretch.md) |
 | shoulders | [wall-slide](exercises/wall-slide.md)<br>[puppy-stretch](exercises/puppy-stretch.md) | [band-dislocate](exercises/band-dislocate.md) |
 
-Thin spots: a bodyweight-only profile has one carry (`bear-crawl`), and bands alone have none, so a week for those profiles covers carry with `bear-crawl` or another kit's carry.
+Thin spots: a bodyweight-only profile has one carry (`bear-crawl`), and bands alone have none, so a week for those profiles covers carry with `bear-crawl` or a carry for other Equipment.
 
 ### Old IDs
 

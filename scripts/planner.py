@@ -725,8 +725,8 @@ class Week:
 
     def mobility_forms_in(self, d):
         """The whole mobility Workouts in a row, or COMPOSED when it has only Exercises."""
-        moves = [self.bank[i] for i in d["workouts"] if i in self.bank and self.bank[i]["sport"] == icu.MOBILITY]
-        return [w["id"] for w in moves if not icu.is_exercise(w)] or [COMPOSED] * bool(moves)
+        mobility = [self.bank[i] for i in d["workouts"] if i in self.bank and self.bank[i]["sport"] == icu.MOBILITY]
+        return [w["id"] for w in mobility if not icu.is_exercise(w)] or [COMPOSED] * bool(mobility)
 
     def equipment(self, place):
         return icu.day_place(dict(day="Week Templates", place=place), self.profile)[1]
@@ -941,9 +941,9 @@ class Week:
         if offered:
             d["why"].append(f"You can swap it on the day for: {offered['name']}.")
 
-    def round_robin(self, moves, groups, field, size):
-        """`size` of the ranked `moves`, one from each group in turn, the first in each."""
-        left, out = list(moves), []
+    def round_robin(self, exercises, groups, field, size):
+        """`size` of the ranked `exercises`, one from each group in turn, the first in each."""
+        left, out = list(exercises), []
         while len(out) < size and any(w.get(field) in groups for w in left):
             for g in groups:
                 w = next((w for w in left if w.get(field) == g), None)
@@ -956,17 +956,17 @@ class Week:
         """Picking rule 6: one Exercise per pattern in turn, least used first. In a Session (not an
         Add-on) those that use weights come before any that don't, even ones used last week, and
         core stands in for carry when the athlete avoids every carry."""
-        moves = self.least_used(w for w in self.usable(place, "strength", "exercise")[0] if w["id"] not in skip)
+        exercises = self.least_used(w for w in self.usable(place, "strength", "exercise")[0] if w["id"] not in skip)
         if session:
-            moves.sort(key=unloaded)
+            exercises.sort(key=unloaded)
             if "carry" in icu.accepted_gaps(self.bank, self.profile):
                 groups = ["core" if g == "carry" else g for g in groups]
-        return self.round_robin(moves, groups, "pattern", size)
+        return self.round_robin(exercises, groups, "pattern", size)
 
     def compose_mobility(self, place, size=MOBILITY_SIZE, skip=()):
         """Picking rule 9: one Exercise per area in turn, then those without an area."""
-        moves = self.least_used(w for w in self.usable(place, icu.MOBILITY, "exercise")[0] if w["id"] not in skip)
-        return self.round_robin(moves, (*icu.AREAS, None), "area", size)
+        exercises = self.least_used(w for w in self.usable(place, icu.MOBILITY, "exercise")[0] if w["id"] not in skip)
+        return self.round_robin(exercises, (*icu.AREAS, None), "area", size)
 
     def put(self, d, activity, ids):
         """Set what one activity of a row holds, keeping the row's order."""
@@ -974,24 +974,24 @@ class Week:
         parts[activity] = ids
         d["workouts"] = [i for a in d["activities"] for i in parts.get(a, [])]
 
-    def explain_moves(self, what, moves, groups):
-        """The composed moves in words: what they cover, and any last week had too."""
+    def explain_exercises(self, what, exercises, groups):
+        """The composed exercises in words: what they cover, and any last week had too."""
         last = {i for d in self.last_week.values() for i in icu.row_ids(d)}
-        again = [w["name"] for w in moves if w["id"] in last]
+        again = [w["name"] for w in exercises if w["id"] in last]
         out = f"{what} for {', '.join(dict.fromkeys(g for g in groups if g))}."
         return out + (f" In last week's plan too, because nothing fresher fits as well: {', '.join(again)}." if again else "")
 
     def fill_strength(self, d):
-        moves = self.compose_strength(d["place"], STRENGTH_SIZE)
-        if len(moves) < icu.STRENGTH_BLOCK[0]:
-            d["gap"] = self.short_of(moves, "strength", d["place"], icu.STRENGTH_BLOCK[0])
+        exercises = self.compose_strength(d["place"], STRENGTH_SIZE)
+        if len(exercises) < icu.STRENGTH_BLOCK[0]:
+            d["gap"] = self.short_of(exercises, "strength", d["place"], icu.STRENGTH_BLOCK[0])
             return
-        self.put(d, "strength", [w["id"] for w in moves])
-        d["why"].append(self.explain_moves("Strength", moves, [w["pattern"] for w in moves]))
+        self.put(d, "strength", [w["id"] for w in exercises])
+        d["why"].append(self.explain_exercises("Strength", exercises, [w["pattern"] for w in exercises]))
 
-    def short_of(self, moves, sport, place, least):
+    def short_of(self, exercises, sport, place, least):
         return (self.usable(place, sport, "exercise")[1]
-                or f"only {len(moves)} {sport} Exercises fit, and it needs {least}")
+                or f"only {len(exercises)} {sport} Exercises fit, and it needs {least}")
 
     def fill_addon(self, d):
         """Picking rule 6, Balance: start with the patterns the week lacks, then with those last
@@ -1005,13 +1005,13 @@ class Week:
             for p in patterns([i]):
                 used[p] = max(date, used.get(p, date))
         order = sorted(icu.STRENGTH_PATTERNS, key=lambda p: (covered[p], p in last, used.get(p, dt.date.min)))
-        moves = self.compose_strength(d["place"], ADD_ON_SIZE, order, session=False)
-        if len(moves) < icu.ADD_ON_BLOCK[0]:
+        exercises = self.compose_strength(d["place"], ADD_ON_SIZE, order, session=False)
+        if len(exercises) < icu.ADD_ON_BLOCK[0]:
             d["gap"] = " ".join(filter(None, [d["gap"], "Add-on: " + self.short_of(
-                moves, "strength", d["place"], icu.ADD_ON_BLOCK[0])]))
+                exercises, "strength", d["place"], icu.ADD_ON_BLOCK[0])]))
             return
-        d["addon"] = [w["id"] for w in moves]
-        d["why"].append(self.explain_moves("Add-on", moves, [w["pattern"] for w in moves]))
+        d["addon"] = [w["id"] for w in exercises]
+        d["why"].append(self.explain_exercises("Add-on", exercises, [w["pattern"] for w in exercises]))
 
     def fill_rest(self, d):
         """Mobility, walks, `other` activities and rest."""
@@ -1037,11 +1037,11 @@ class Week:
     def fill_mobility(self, d):
         """Picking rule 9: a whole mobility Workout before strength if there is one. Otherwise that
         or a composed Session, taking turns."""
-        moves = self.compose_mobility(d["place"])
+        exercises = self.compose_mobility(d["place"])
         whole = {w["id"]: w for w in self.usable(d["place"], icu.MOBILITY, "mobility")[0]}
-        forms = list(whole) + [COMPOSED] * (len(moves) >= icu.MOBILITY_BLOCK[0])
+        forms = list(whole) + [COMPOSED] * (len(exercises) >= icu.MOBILITY_BLOCK[0])
         if not forms:
-            d["gap"] = self.short_of(moves, icu.MOBILITY, d["place"], icu.MOBILITY_BLOCK[0])
+            d["gap"] = self.short_of(exercises, icu.MOBILITY, d["place"], icu.MOBILITY_BLOCK[0])
             return
         before_strength = "strength" in d["activities"] and bool(whole)
         if before_strength:
@@ -1049,8 +1049,8 @@ class Week:
         week = Counter(f for o in self.days for f in self.mobility_forms_in(o))
         form = min(forms, key=lambda f: (week[f], self.used.get(f, dt.date.min), forms.index(f)))
         if form == COMPOSED:
-            self.put(d, icu.MOBILITY, [w["id"] for w in moves])
-            d["why"].append(self.explain_moves("Mobility", moves, [w.get("area") for w in moves]))
+            self.put(d, icu.MOBILITY, [w["id"] for w in exercises])
+            d["why"].append(self.explain_exercises("Mobility", exercises, [w.get("area") for w in exercises]))
         else:
             self.put(d, icu.MOBILITY, [form])
             d["why"].append(f"{whole[form]['name']}, "
@@ -1062,13 +1062,13 @@ class Week:
         except those the profile's `avoid` leaves empty."""
         for d in self.days:
             d.pop("parts", None)
-        moves = [self.bank[i] for d in self.days for i in icu.row_ids(d) if icu.is_exercise(self.bank[i])]
+        exercises = [self.bank[i] for d in self.days for i in icu.row_ids(d) if icu.is_exercise(self.bank[i])]
         out = []
         if icu.strength_warnings(self.days, self.bank, self.profile):
-            have = {w["pattern"] for w in moves} | icu.accepted_gaps(self.bank, self.profile)
+            have = {w["pattern"] for w in exercises} | icu.accepted_gaps(self.bank, self.profile)
             out += [f"{p}: no {p} Exercise fits the Equipment on this week's strength days"
                     for p in icu.STRENGTH_PATTERNS if p not in have]
-        areas = {w.get("area") for w in moves if icu.is_mobility(w)}
+        areas = {w.get("area") for w in exercises if icu.is_mobility(w)}
         if areas:
             areas |= icu.accepted_gaps(self.bank, self.profile, "area")
             out += [f"{a}: no {a} mobility Exercise fits the Equipment on this week's mobility days"
@@ -1175,8 +1175,8 @@ class Week:
                 return
 
     @staticmethod
-    def listed(title, moves):
-        return f"{title}: {', '.join(w['name'] for w in moves)}"
+    def listed(title, exercises):
+        return f"{title}: {', '.join(w['name'] for w in exercises)}"
 
     def strength_options(self, d):
         """Fresh Exercises for a Strength Session, and its mobility part changed or left out."""
@@ -1189,9 +1189,9 @@ class Week:
             row["why"].append("Other strength Exercises.")
             yield self.listed("Strength", fresh), row
         if strength and icu.MOBILITY in d["activities"]:
-            for label, moves, place in self.mobility_options(d):
+            for label, workouts, place in self.mobility_options(d):
                 if place == d["place"]:
-                    row = self.replaced(d, "Strength", moves + strength, d["activities"], place)
+                    row = self.replaced(d, "Strength", workouts + strength, d["activities"], place)
                     row["why"].append("Other mobility before the same strength.")
                     yield f"{label}, then the same strength", row
         if strength and others:
@@ -1201,8 +1201,8 @@ class Week:
 
     def recovery_options(self, d):
         """What can fill a Recovery Day. A walk can stand in for any Session (picking rule 8)."""
-        for label, moves, place in self.mobility_options(d):
-            row = self.replaced(d, "Recovery", moves, [icu.MOBILITY], place)
+        for label, workouts, place in self.mobility_options(d):
+            row = self.replaced(d, "Recovery", workouts, [icu.MOBILITY], place)
             row["why"].append("A Mobility Session.")
             yield label, row
         for place in self.places_first(None):
@@ -1255,9 +1255,9 @@ class Week:
         old = self.bank.get(exercise)
         if exercise not in icu.row_ids(d) or not old or not icu.is_exercise(old):
             raise icu.PlanError(f"{d['day']}: {exercise} isn't an Exercise in this row")
-        moves = [w for w in self.usable(d["place"], old["sport"], "exercise")[0] if w["id"] not in icu.row_ids(d)]
+        exercises = [w for w in self.usable(d["place"], old["sport"], "exercise")[0] if w["id"] not in icu.row_ids(d)]
         session = exercise in d["workouts"]
-        for w in sorted(self.least_used(moves), key=lambda w: (
+        for w in sorted(self.least_used(exercises), key=lambda w: (
                 w["pattern"] != old["pattern"], w.get("area") != old.get("area"), session and unloaded(w))):
             def swapped(ids):
                 return [w["id"] if i == exercise else i for i in ids]

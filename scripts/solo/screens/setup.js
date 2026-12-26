@@ -42,7 +42,7 @@ function load(starter) {
 function starters() {
   return [
     title(F.got.exists ? "Start again from a ready-made week" : "Let's get to know you"),
-    F.got.exists ? h("p", null, "Your numbers, your notes and the moves you avoid stay. What you do, where, and your usual weeks are replaced. Nothing changes until you save.")
+    F.got.exists ? h("p", null, "Your numbers, your notes and the exercises you avoid stay. What you do, where, and your usual weeks are replaced. Nothing changes until you save.")
       : h("p", null, "Slow Burn plans your week around what you like to do, what you have and the days you can train. Start with whatever is closest to you. You can change all of it next."),
     h("ul", { class: "starters" }, F.got.starters.map((s) => h("li", null,
       h("button", { type: "button", class: "opt", id: `starter-${s.id}`, on: { click: () => load(s.id) } }, h("b", null, s.name), h("span", { class: "s" }, s.text))))),
@@ -108,7 +108,7 @@ function form() {
     stale ? note("bad", h("p", null, "Open it again to see what's in it now. What you changed here is dropped."), link("Open the profile as it is now", () => { F = fresh(); S.error = null; render(); })) : null,
     h("p", null, old ? "Change what's different. Everything else in your profile stays as it is." : "Go through this once. It doesn't have to be perfect: you can come back whenever something changes."),
     old ? link("Start again from a ready-made week", startAgain) : null,
-    activities(f), own(f), places(f), v.moves.length && v.shown.avoid ? avoid(f, v) : null, days(f, v), you(f, v), weeks(f, v),
+    activities(f), own(f), places(f), v.exercises.length && v.shown.avoid ? avoid(f, v) : null, days(f, v), you(f, v), weeks(f, v),
     h("h2", null, "Anything else to remember?"),
     h("label", { class: "block", for: "f-notes" }, "Your notes"),
     h("p", { id: "h-notes" }, "Goals, injuries, things you prefer. You see them next to each new plan. Slow Burn can't act on them by itself."),
@@ -156,7 +156,7 @@ function places(f) {
   return question("Where do you train, and what's there?", "Workouts are only planned where you have what they need. The first place is your usual one.",
     f.places.map((p, i) => h("fieldset", { class: "box" }, h("legend", { class: "vh" }, `Equipment at ${p.name}`),
       h("h3", null, p.name, i ? null : h("span", { class: "tag" }, "Your usual place")),
-      h("div", { class: "picks" }, F.got.equipment.map((t) => pick(`kit-${i}`, t.id, p.tags.includes(t.id), t.name,
+      h("div", { class: "picks" }, F.got.equipment.map((t) => pick(`equipment-${i}`, t.id, p.tags.includes(t.id), t.name,
         () => change((x) => { const q = x.places[i]; q.tags = q.tags.includes(t.id) ? without(q.tags, t.id) : [...q.tags, t.id]; }), { type: "checkbox" }))),
       h("div", { class: "acts" },
         i ? link("Make this my usual place", () => change((x) => { x.places.unshift(...x.places.splice(i, 1)); })) : null,
@@ -169,12 +169,12 @@ function places(f) {
 
 function avoid(f, v) {
   const n = f.avoid.length;
-  return h("div", null, h("h2", null, "Any move you can't or don't want to do?"),
-    h("p", null, n ? `${n === 1 ? "One move" : `${n} moves`} will never be planned.` : "Leave this if there's none. A move you tick is never planned."),
+  return h("div", null, h("h2", null, "Any exercise you can't or don't want to do?"),
+    h("p", null, n ? `${n === 1 ? "One exercise" : `${n} exercises`} will never be planned.` : "Leave this if there's none. An exercise you tick is never planned."),
     errors("avoid"),
-    h("details", { open: F.open, on: { toggle: (e) => { F.open = e.target.open; } } }, h("summary", { id: "avoid-list" }, "Show the moves"),
-      v.moves.map((g) => h("fieldset", null, h("legend", null, h("b", null, g.name[0].toUpperCase() + g.name.slice(1)), `: ${g.text}`),
-        h("div", { class: "picks" }, g.moves.map((m) => pick("avoid", m.id, f.avoid.includes(m.id), m.name,
+    h("details", { open: F.open, on: { toggle: (e) => { F.open = e.target.open; } } }, h("summary", { id: "avoid-list" }, "Show the exercises"),
+      v.exercises.map((g) => h("fieldset", null, h("legend", null, h("b", null, g.name[0].toUpperCase() + g.name.slice(1)), `: ${g.text}`),
+        h("div", { class: "picks" }, g.exercises.map((m) => pick("avoid", m.id, f.avoid.includes(m.id), m.name,
           () => change((x) => { x.avoid = x.avoid.includes(m.id) ? without(x.avoid, m.id) : [...x.avoid, m.id]; }), { type: "checkbox" })))))));
 }
 
@@ -237,7 +237,7 @@ function lastLook(v) {
   const marked = v.problems.length, broken = v.errors.some((e) => e.fatal) || v.problems.some((p) => p.fatal);
   return [
     v.gaps.length ? note("", h("p", null, h("b", null, "What Slow Burn has nothing for yet")), h("ul", null, v.gaps.map((g) => h("li", null, g))),
-      h("p", null, "Those days or moves stay empty in your plans. It's written in your profile's notes.")) : null,
+      h("p", null, "Those days or exercises stay empty in your plans. It's written in your profile's notes.")) : null,
     v.removed ? note("", h("p", null, v.removed)) : null,
     broken ? note("bad", h("p", null, "Something above has to be put right before you can save."))
       : marked ? note("warn", h("p", null, `Your usual weeks have ${marked === 1 ? "one thing" : `${marked} things`} to look at. You can save them as they are.`)) : null,

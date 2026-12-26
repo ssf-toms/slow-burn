@@ -423,7 +423,7 @@ def needed_equipment(w):
 
 def avoided(profile, bank):
     """The Exercises the athlete can't or won't do (`avoid`, docs/athlete-profile.md). An ID that
-    isn't an Exercise is an error: a slip there would plan the very move they ruled out."""
+    isn't an Exercise is an error: a slip there would plan the very Exercise they ruled out."""
     ids = profile.get("avoid") or []
     if not isinstance(ids, list):
         raise ProfileError("`avoid` must be a list of Exercise IDs, like [bear-crawl]")
@@ -436,9 +436,9 @@ def avoided(profile, bank):
 def accepted_gaps(bank, profile, field="pattern"):
     """The patterns, or mobility `area`s, with no Exercise left at any Place because of `avoid`."""
     avoid = avoided(profile, bank)
-    kits = places(profile).values() if avoid else ()
+    equipment = places(profile).values() if avoid else ()
     fits = [w for w in bank.values() if is_exercise(w) and field in w
-            and any(set(needed_equipment(w)) <= kit for kit in kits)]
+            and any(set(needed_equipment(w)) <= tags for tags in equipment)]
     return {w[field] for w in fits} - {w[field] for w in fits if w["id"] not in avoid}
 
 
@@ -701,12 +701,12 @@ def strength_warnings(days, bank, profile):
         return [bank[i] for i in ids if i in bank and bank[i]["sport"] == "strength"]
     sessions = [strength(d["workouts"]) for d in days]
     addons = [a for a in (strength(d["addon"]) for d in days) if a]
-    moves = [w for group in sessions + addons for w in group]
-    if not moves or (not any(sessions) and len(addons) <= 2):
+    planned = [w for group in sessions + addons for w in group]
+    if not planned or (not any(sessions) and len(addons) <= 2):
         return []
-    if not all(is_exercise(w) for w in moves):
+    if not all(is_exercise(w) for w in planned):
         return []  # a whole strength Workout has no patterns to check
-    covered = {w["pattern"] for w in moves} | accepted_gaps(bank, profile)
+    covered = {w["pattern"] for w in planned} | accepted_gaps(bank, profile)
     missed = [p for p in STRENGTH_PATTERNS if p not in covered]
     return [f"the week's strength misses {', '.join(missed)}"] if missed else []
 

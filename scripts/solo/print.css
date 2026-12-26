@@ -21,7 +21,7 @@
   #print section { border-top: 1px solid #000; padding: 4mm 0 5mm; break-inside: avoid; }
   #print .sum { font-weight: 700; }
   #print .term { text-decoration: none; color: inherit; font: inherit; }
-  #print .moves > li { border-top: 1px solid #999; padding: 1.5mm 0; break-inside: avoid; }
+  #print .exercises > li { border-top: 1px solid #999; padding: 1.5mm 0; break-inside: avoid; }
   #print .stepsl > li { break-inside: avoid; }
   /* only useful on a screen: the ride's coloured shape, and the question under its steps */
   #print .shape, #print .def, #print .stepsl + p { display: none; }
