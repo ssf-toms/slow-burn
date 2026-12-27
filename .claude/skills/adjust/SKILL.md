@@ -28,7 +28,7 @@ The client is `scripts/icu.py`. Run it from the repo root as `python3 scripts/ic
 
 ## 2. Reshuffle
 
-1. Rework only the days from the first affected day onward. Apply every Adjustment rule, and keep the Bank rules: Workouts allowed at this Level, Equipment at the day's Place (a moved Session keeps its ` @<place>`), pairings in `pairings`, and no Endurance Workout twice in the week.
+1. Rework only the days from the first affected day onward. Apply every Adjustment rule, and keep the Bank rules: Workouts allowed at this Level, Equipment at the day's Place (a moved Session keeps its ` @<place>`), no Exercise on the profile's `avoid` list, pairings in `pairings`, and no Endurance Workout twice in the week.
    - **Strength:** a moved Strength Session or Add-on keeps its Exercises. If one is dropped, or the athlete wants different moves, recompose with picking rule 6 so the rest of the week's strength still covers squat, hinge, push, pull, carry and core where it can, and show the chosen Exercises by name.
 2. Offer "swap to Alternative" for an Endurance Session only if `alternatives: on`. Otherwise Endurance Sessions move between days.
 3. If a moved or swapped Session has no Workout the profile can fill, flag the gap and ask what to do instead (a Recovery row, or another real Bank Workout).
@@ -40,7 +40,7 @@ The client is `scripts/icu.py`. Run it from the repo root as `python3 scripts/ic
 - no back-to-back Quality Sessions;
 - one Session a day;
 - Add-ons only on Endurance and Test rows;
-- every Workout's and Exercise's Equipment is at the day's Place, and every combined row is an allowed pairing;
+- every Workout's and Exercise's Equipment is at the day's Place, no Exercise is on the `avoid` list, and every combined row is an allowed pairing;
 - no Quality Session on the first day back from illness.
 
 A same-day swap to the Alternative needs no reshuffle. Log it in Adjustments and skip to step 3's commit.
@@ -49,7 +49,7 @@ A same-day swap to the Alternative needs no reshuffle. Log it in Adjustments and
 
 1. Edit the Plan table in place.
 2. Append one dated line per change under Adjustments.
-3. Run `python3 scripts/icu.py push-week athlete/weeks/<week>.md --from <first changed date> --dry-run`, then run it for real.
+3. Run `python3 scripts/icu.py push-week athlete/weeks/<week>.md --from <first changed date> --dry-run`. Read its week warnings, and fix each one or tell the user why it stands. Then run it for real.
 4. Confirm with `python3 scripts/icu.py events <first changed date> <Sun>`.
 5. Commit in the `athlete/` repo (`git -C athlete`) as "Adjustment <week>: <short reason>".
 

@@ -2,6 +2,7 @@
 id: cat-cow
 name: "Cat-cow"
 pattern: mobility
+area: thoracic spine
 equipment: [bodyweight]
 reps: "8"
 ---

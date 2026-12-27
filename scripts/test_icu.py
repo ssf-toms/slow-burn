@@ -322,6 +322,20 @@ class ProfileChecks(unittest.TestCase):
         self.assertIn("Wed: kb-halo needs kettlebell (not at home)", problems)
         self.assertFalse(any("band-pull-apart" in p for p in problems))
 
+    def test_an_exercise_on_the_avoid_list_is_refused_in_guided_and_a_warning_in_solo(self):
+        athlete_dir(self, INDOOR_PROFILE.replace("places:", "avoid: [kb-swing]\nplaces:"))
+        for row in ({"Mon": ("Strength", "kb-swing, push-up, dead-bug", "")},
+                    {"Wed": ("Endurance", "end-ride-60", "kb-swing, push-up")}):
+            problems = build(week(self, row))[1]
+            self.assertEqual([p[5:] for p in problems], ["kb-swing is on the profile's avoid list"])
+            self.assertIsInstance(problems[0], icu.PlanWarning)
+
+    def test_an_avoid_list_that_cannot_work_is_a_profile_problem(self):
+        for value, why in (("[kb-swnig]", "kb-swnig"), ("[th-2]", "th-2"), ("kb-swing", "list")):
+            athlete_dir(self, INDOOR_PROFILE.replace("places:", f"avoid: {value}\nplaces:"))
+            with self.subTest(value), self.assertRaisesRegex(icu.ProfileError, f"avoid.*{why}"):
+                build(week(self, {"Tue": ("Quality", "th-2", "")}))
+
     def test_rides_need_no_smart_trainer_to_be_planned(self):
         self.assertEqual(self.problems(example_profile(), {"Tue": ("Quality", "th-2")}), [])
 
@@ -466,6 +480,19 @@ class PushedEvents(unittest.TestCase):
         self.assertNotIn("Alternative:", e["description"])
 
 
+LONG_RIDE = """---
+id: long-ride
+name: Long outdoor ride
+kind: endurance
+sport: ride
+duration_min: 75
+equipment: []
+delivery: note
+---
+
+Out along the river and back, easy all the way.
+"""
+ALL_PATTERNS = "air-squat, glute-bridge, push-up, prone-ytw, bear-crawl, dead-bug"  # bodyweight
 HOME_STRENGTH = "db-goblet-squat, db-rdl, push-up, db-row, db-suitcase-carry, dead-bug"
 
 
@@ -1036,13 +1063,13 @@ class ApiKey(unittest.TestCase):
 
     def test_no_key_exits_with_a_message_that_leaks_nothing(self):
         message = ("No intervals.icu API key. Paste it into .intervals-key at the repo root "
-                   "(see /setup step 5), or set INTERVALS_API_KEY.")
+                   "(see docs/intervals-icu.md), or set INTERVALS_API_KEY.")
         for content in (None, "", " \r\n"):
             if content is not None:
                 self.key_file(content)
             with mock.patch.dict(os.environ, {}, clear=True), \
                     self.assertRaises(SystemExit) as cm:
-                icu.api_key()
+                icu.main(["icu.py", "events", "2026-10-26", "2026-11-01"])
             self.assertEqual(cm.exception.code, message, repr(content))
 
     def test_a_401_says_the_key_was_rejected(self):
@@ -1050,7 +1077,7 @@ class ApiKey(unittest.TestCase):
         with mock.patch.dict(os.environ, {"INTERVALS_API_KEY": "secret-key"}), \
                 mock.patch.object(icu.urllib.request, "urlopen", side_effect=rejected), \
                 self.assertRaises(SystemExit) as cm:
-            icu.call("GET", "", None, "0")
+            icu.main(["icu.py", "events", "2026-10-26", "2026-11-01"])
         self.assertEqual(cm.exception.code, "intervals.icu rejected the API key: check .intervals-key")
 
 
@@ -1094,11 +1121,278 @@ class Utf8(unittest.TestCase):
         self.assertIn("×", r.stdout.decode("utf-8"))
 
 
+HOME_STRENGTH = "db-goblet-squat, db-rdl, push-up, db-row, db-suitcase-carry, dead-bug"
+
+
+class WeekWarnings(unittest.TestCase):
+    """Whole-week checks: printed by push-week, never a reason to refuse."""
+    def warn(self, rows, level="normal", profile=None):
+        athlete_dir(self, profile or example_profile())
+        _fm, days = icu.parse_week(week(self, rows, level))
+        return icu.week_warnings(days, icu.load_bank(), level, icu.load_profile())
+
+    def test_the_example_weeks_have_none(self):
+        for profile, name in (("profile.md", "2026-W44.md"), ("profile.md", "profile-2026-W45.md"),
+                              ("profile-home.md", "profile-home-2026-W45.md"),
+                              ("profile-gym.md", "profile-gym-2026-W45.md")):
+            with self.subTest(week=name):
+                athlete_dir(self, example_profile(profile))
+                self.assertNotIn("warning", dry_run(EXAMPLES / name).lower())
+
+    def test_quality_on_consecutive_days(self):
+        rows = {"Tue": ("Quality", "th-2"), "Wed": ("Quality", "run-tempo-2")}
+        self.assertEqual(self.warn(rows), ["Quality Sessions on consecutive days: Tue and Wed"])
+        rows["Thu"] = rows.pop("Wed")
+        self.assertEqual(self.warn(rows), [])
+
+    def test_more_quality_than_the_level_allows(self):
+        two = {"Tue": ("Quality", "ss-1"), "Thu": ("Quality", "run-tempo-1")}
+        self.assertEqual(self.warn(two), [])
+        self.assertEqual(self.warn(two, "light"), ["2 Quality Sessions: a Light week has at most 1"])
+        three = {**two, "Sat": ("Quality", "vo2-1")}
+        self.assertEqual(self.warn(three), ["3 Quality Sessions: a Normal week has at most 2"])
+
+    def test_quality_needs_a_primary_sport_with_ladders(self):
+        self.assertEqual(self.warn({"Tue": ("Quality", "th-2")}, profile=TWO_PLACES),
+                         ["1 Quality Session: this profile has none, "
+                          "because neither ride nor run is Primary"])
+
+    def test_an_endurance_workout_twice_in_the_week(self):
+        self.assertEqual(self.warn({"Wed": ("Endurance", "end-ride-60"), "Sat": ("Endurance", "end-ride-60")}),
+                         ["end-ride-60 is planned more than once: Wed, Sat"])
+
+    def test_the_weeks_strength_covers_every_pattern_between_sessions_and_add_ons(self):
+        home = example_profile("profile-home.md")
+        self.assertEqual(self.warn({"Mon": ("Strength", HOME_STRENGTH)}, profile=home), [])
+        partial = {"Mon": ("Strength", "db-goblet-squat, db-rdl, push-up, db-row")}
+        self.assertEqual(self.warn(partial, profile=home), ["the week's strength misses carry, core"])
+        partial["Wed"] = ("Endurance", "end-ride-60", "db-suitcase-carry, dead-bug")
+        self.assertEqual(self.warn(partial, profile=home), [])
+
+    def test_a_week_with_only_an_add_on_or_two_need_not_cover_every_pattern(self):
+        rows = {"Wed": ("Endurance", "end-ride-60", "push-up, dead-bug"),
+                "Fri": ("Endurance", "run-easy-6-8", "air-squat, bear-crawl")}
+        self.assertEqual(self.warn(rows), [])
+        rows["Sun"] = ("Endurance", "run-easy-8-10", "push-up, air-squat")
+        self.assertEqual(self.warn(rows), ["the week's strength misses hinge, pull"])
+
+    def test_a_pattern_emptied_by_the_avoid_list_is_accepted_only_at_every_place(self):
+        no_carry = {"Mon": ("Strength", "air-squat, glute-bridge, push-up, prone-ytw, dead-bug", "")}
+        missed = "the week's strength misses carry"
+        avoid = INDOOR_PROFILE.replace("places:", "avoid: [bear-crawl, kb-rack-carry, kb-suitcase-carry]\nplaces:")
+        self.assertEqual(self.warn(no_carry), [missed])
+        self.assertEqual(self.warn(no_carry, profile=avoid), [])
+        self.assertEqual(self.warn(no_carry, profile=avoid.replace("bear-crawl, ", "")), [missed])
+        gym = avoid.replace("places:\n", "places:\n  gym: [dumbbells]\n")
+        self.assertEqual(self.warn(no_carry, profile=gym), [missed])
+
+    def test_endurance_lengths_outside_the_levels_range(self):
+        for level, wid, problem in (
+                ("light", "end-ride-60", None), ("light", "end-ride-75", "75′: Light rides are 50–60′"),
+                ("normal", "end-ride-50", "50′: Normal rides are 60–75′"),
+                ("light", "run-easy-6-8", None), ("light", "run-easy-8-10", "55′: Light runs are 35–45′"),
+                ("normal", "run-easy-5-6", "38′: Normal runs are 45–60′"),
+                ("normal", "run-easy-10-12", "68′: Normal runs are 45–60′"),
+                ("push", "run-easy-5-6", "38′: Push runs are 45–70′"),
+                ("light", "swim-steady-2000", None),
+                ("light", "swim-steady-2500", "2500 m: Light swims are 1500–2000 m"),
+                ("normal", "swim-easy-1500", "1500 m: Normal swims are 1800–2500 m")):
+            with self.subTest(level=level, workout=wid):
+                lengths = [w for w in self.warn({"Sat": ("Endurance", wid)}, level) if w.startswith("Sat")]
+                self.assertEqual(lengths, [f"Sat: {wid} is {problem}"] if problem else [])
+
+    def test_quality_workouts_keep_their_ladder_length(self):
+        self.assertEqual(self.warn({"Tue": ("Quality", "ss-1")}, "push"), [])
+
+    def test_a_normal_week_has_at_most_one_75_minute_ride(self):
+        personal(self, {"workouts/long-ride.md": LONG_RIDE}, example_profile())
+        _fm, days = icu.parse_week(week(self, {"Wed": ("Endurance", "long-ride"),
+                                               "Sat": ("Endurance", "end-ride-75")}))
+        self.assertEqual(icu.week_warnings(days, icu.load_bank(), "normal", icu.load_profile()),
+                         ["2 rides of 75′: a Normal week has at most one"])
+
+    def test_a_push_week_has_a_75_minute_ride_and_one_long_run(self):
+        short = {"Wed": ("Endurance", "end-ride-60"), "Sun": ("Endurance", "run-easy-8-10")}
+        self.assertEqual(self.warn(short, "push"), ["no 75′ ride: a Push week has at least one",
+                                                    "no long run (over 60′): a Push week has one"])
+        full = {"Sat": ("Endurance", "end-ride-75"), "Sun": ("Endurance", "run-easy-10-12")}
+        self.assertEqual(self.warn(full, "push"), [])
+
+    def test_no_recovery_day(self):
+        rows = {"Mon": ("Strength", ALL_PATTERNS), "Tue": ("Quality", "th-2"),
+                "Wed": ("Endurance", "end-ride-60"), "Thu": ("Quality", "run-tempo-2"),
+                "Fri": ("Endurance", "run-easy-6-8"), "Sat": ("Endurance", "end-ride-60-steps"),
+                "Sun": ("Endurance", "run-easy-8-10")}
+        self.assertEqual(self.warn(rows), ["no Recovery Day: every week has at least one"])
+        rows["Mon"] = ("", "")  # a partial week: nobody knows what Monday was
+        self.assertEqual(self.warn(rows), [])
+
+    def test_push_week_prints_them_and_still_goes_ahead(self):
+        athlete_dir(self, example_profile())
+        out = dry_run(week(self, {"Tue": ("Quality", "th-2"), "Wed": ("Quality", "run-tempo-2")}))
+        self.assertIn("Quality Sessions on consecutive days: Tue and Wed", out)
+        self.assertIn("dry run: 4 to upsert", out)
+
+    def test_ids_the_bank_lacks_are_left_to_the_plan_problems(self):
+        self.assertEqual(self.warn({"Tue": ("Endurance", "no-such-ride", "nor-this"),
+                                    "Thu": ("Other", "other:chess")}), [])
+
+
+class ErrorsAndWarnings(unittest.TestCase):
+    """push-week refuses every plan problem. Solo lets the warnings through, never the errors."""
+    def refused(self, rows, level="normal", profile=None, **options):
+        athlete_dir(self, profile or example_profile("profile-home.md"))
+        with self.assertRaises(icu.PlanProblems) as cm:
+            icu.prepare_push(week(self, rows, level), **options)
+        return str(cm.exception)
+
+    def allowed(self, rows, level="normal", profile=None):
+        """The push prepared with warnings allowed, after checking it's refused without."""
+        self.refused(rows, level, profile)
+        return icu.prepare_push(week(self, rows, level), allow_warnings=True)
+
+    def test_missing_equipment_is_refused_by_the_command_and_passes_with_the_flag(self):
+        rows = {"Mon": ("Strength", HOME_STRENGTH.replace("db-goblet-squat", "kb-goblet-squat"))}
+        athlete_dir(self, example_profile("profile-home.md"))
+        with self.assertRaises(SystemExit) as cm:
+            icu.main(["icu.py", "push-week", str(week(self, rows)), "--dry-run"])
+        self.assertEqual(cm.exception.code, "Plan problems:\n  Mon: kb-goblet-squat needs kettlebell (not at home)")
+        plan = self.allowed(rows)
+        self.assertEqual(plan["warnings"][0], "Mon: kb-goblet-squat needs kettlebell (not at home)")
+        self.assertIn("tp-2026-W45-Mon", [e["external_id"] for e in plan["events"]])
+
+    def test_the_command_line_has_no_way_to_allow_warnings(self):
+        with self.assertRaises(SystemExit) as cm:
+            icu.main(["icu.py", "push-week", str(EXAMPLE_WEEK), "--dry-run", "--allow-warnings"])
+        self.assertEqual(cm.exception.code, icu.__doc__)
+
+    def test_what_cannot_become_a_calendar_entry_is_refused_in_both(self):
+        triathlete = example_profile()
+        for rows, why in (
+                ({"Mon": ("Strength", "no-such-move")}, "not in Bank: no-such-move"),
+                ({"Mon": ("Other", "other:chess")}, "other:chess is not in the profile"),
+                ({"Mon": ("Strength @moon", HOME_STRENGTH)}, "unknown Place '@moon'"),
+                ({"Mon": ("Jogging", "rec-walk")}, "unknown Session 'Jogging'"),
+                ({"Mon": ("Endurance", "end-ride-60, end-ride-50")}, "more than one ride Workout"),
+                ({"Mon": ("Endurance", "end-ride-60", "rec-walk, dead-bug")}, "holds Exercises only"),
+                ({"Mon": ("Quality", "run-tempo-2 +15")}, "only a Quality ride can have an Extension")):
+            for options in ({}, {"allow_warnings": True}):
+                with self.subTest(why=why, **options):
+                    self.assertIn(why, self.refused(rows, "push", triathlete, **options))
+
+    def test_everything_else_passes_with_the_flag(self):
+        triathlete = example_profile()
+        two = "push-up, dead-bug"
+        for level, rows, why in (
+                ("normal", {"Sat": ("Endurance", "end-ride-75-progressive")}, "is for push weeks only"),
+                ("normal", {"Tue": ("Quality", "th-2, rec-walk")}, "nothing can be paired"),
+                ("normal", {"Mon": ("Strength", two)}, "needs 3–8 Exercises, has 2"),
+                ("normal", {"Mon": ("Strength", "push-up, dead-bug, push-up")}, "push-up is in the row twice"),
+                ("normal", {"Mon": ("Recovery", "", two)}, "Add-on only allowed"),
+                ("normal", {"Tue": ("Quality", "th-2 +15")}, "for Push weeks only"),
+                ("push", {"Tue": ("Quality", "th-2 +25")}, "an Extension is 10–15 min"),
+                ("push", {"Tue": ("Quality", "th-2 +10"), "Thu": ("Quality", "ss-2 +10")},
+                 "at most one Extension a week")):
+            with self.subTest(why=why):
+                self.assertIn(why, "\n".join(self.allowed(rows, level, triathlete)["warnings"]))
+
+    def test_with_the_flag_a_refusal_names_the_errors_alone(self):
+        rows = {"Mon": ("Strength", "push-up, dead-bug"), "Tue": ("Strength", "no-such-move")}
+        self.assertEqual(self.refused(rows, allow_warnings=True), "Tue: not in Bank: no-such-move")
+        self.assertEqual(self.refused(rows).splitlines(),
+                         ["Mon: a Strength block needs 3–8 Exercises, has 2",
+                          "  Tue: not in Bank: no-such-move"])
+
+    def test_whole_week_warnings_come_along(self):
+        athlete_dir(self, example_profile())
+        plan = icu.prepare_push(week(self, {"Tue": ("Quality", "th-2"), "Wed": ("Quality", "run-tempo-2")}))
+        self.assertEqual(plan["warnings"], ["Quality Sessions on consecutive days: Tue and Wed"])
+
+
+class ApiAsData(unittest.TestCase):
+    """What solo planning calls: data back, and errors raised instead of an exit."""
+    def reply(self, body=b"[]", **kwargs):
+        response = mock.MagicMock()
+        response.__enter__.return_value.read.return_value = body
+        for patcher in (mock.patch.dict(os.environ, {"INTERVALS_API_KEY": "secret-key"}),
+                        mock.patch.object(icu, "ATHLETE", "i123456"),
+                        mock.patch.object(icu.urllib.request, "urlopen",
+                                          **(kwargs or {"return_value": response}))):
+            opened = patcher.start()
+            self.addCleanup(patcher.stop)
+        return opened
+
+    def test_rides_come_back_oldest_first(self):
+        self.reply(b'[{"start_date_local": "2026-10-29T07:00:00"}, {"start_date_local": "2026-10-27T07:00:00"}]')
+        self.assertEqual([r["start_date_local"][:10] for r in icu.rides("2026-10-26", "2026-11-01")],
+                         ["2026-10-27", "2026-10-29"])
+
+    def test_fitness_rows_are_what_the_load_warnings_read(self):
+        self.reply(b'[{"id": "2026-11-01", "ctl": 40, "atl": 65, "rampRate": 2}]')
+        self.assertEqual(icu.fitness("2026-10-26", "2026-11-01"),
+                         [{"id": "2026-11-01", "ctl": 40, "atl": 65, "rampRate": 2}])
+
+    def test_the_commands_print_the_same_lines(self):
+        self.reply(b'[{"id": "2026-11-01", "ctl": 40, "atl": 65, "rampRate": 2}]')
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            icu.main(["icu.py", "fitness", "2026-10-26", "2026-11-01"])
+        self.assertEqual(out.getvalue(), "2026-11-01  fitness    40  fatigue    65  form   -25  ramp 2\n")
+
+    def test_a_push_deletes_stale_entries_then_reports_what_was_pushed(self):
+        athlete_dir(self, example_profile())
+        plan = icu.prepare_push(EXAMPLE_WEEK, "2026-10-31")
+        reply = [{"name": "Swim"}, {"name": "Run", "push_errors": "no device"}]
+        with mock.patch.object(icu, "call", side_effect=[None, reply]) as call:
+            self.assertEqual(icu.send_push(plan), {"pushed": 2, "push_errors": ["Run: no device"]})
+        self.assertEqual([c.args[:2] for c in call.call_args_list],
+                         [("PUT", "/events/bulk-delete"), ("POST", "/events/bulk")])
+        self.assertEqual({e["start_date_local"][:10] for e in call.call_args_list[1].args[2]},
+                         {"2026-10-31", "2026-11-01", "2026-11-02"})
+
+    def test_failures_raise_an_error_without_the_key(self):
+        token = icu.base64.b64encode(b"API_KEY:secret-key")
+        def http(code, body=b""):
+            return urllib.error.HTTPError(icu.API, code, "no", {}, io.BytesIO(body))
+        for failure, said in ((http(401), "rejected the API key"),
+                              (http(500, b"x" * 290 + b" secret-key " + token), "HTTP 500"),
+                              (http(500, b"Basic " + token), "HTTP 500"),
+                              (http(502, b"\xff"), "HTTP 502"),
+                              (urllib.error.URLError("secret-key refused"), "can't reach intervals.icu"),
+                              (TimeoutError("timed out"), "can't reach intervals.icu")):
+            with self.subTest(said=said):
+                self.reply(side_effect=failure)
+                with self.assertRaises(icu.ApiError) as cm:
+                    icu.rides("2026-10-26", "2026-11-01")
+                self.assertIn(said, str(cm.exception))
+                for leak in ("secret", token.decode()[:12]):
+                    self.assertNotIn(leak, str(cm.exception))
+
+    def test_a_reply_that_is_not_json_is_an_error_too(self):
+        self.reply(b"<html>Sign in to the wifi</html>")
+        with self.assertRaisesRegex(icu.ApiError, "can't read the reply"):
+            icu.fitness("2026-10-26", "2026-11-01")
+
+    def test_reminders_do_not_assume_claude(self):
+        athlete_dir(self, example_profile())
+        said = {e["name"]: e["description"] for e in icu.prepare_push(EXAMPLE_WEEK)["events"]}
+        self.assertEqual(said["Check-in: plan next week"],
+                         "Sunday Check-in: review this week, pick next week's Level.")
+        self.assertEqual(said["Check-in needed"], "No Week Plan yet for this week. Time for a Check-in.")
+
+
 class UsageTest(unittest.TestCase):
     def test_missing_arguments_print_usage(self):
         with self.assertRaises(SystemExit) as cm:
             icu.main(["icu.py", "events", "2026-10-26"])
         self.assertEqual(cm.exception.code, icu.__doc__)
+
+
+class OtherActivities(unittest.TestCase):
+    def test_a_badly_written_other_list_is_explained(self):
+        for other in (["pilates"], "pilates", [{"id": "pilates", "name": "Pilates"}]):
+            with self.subTest(other=other), self.assertRaisesRegex(icu.ProfileError, "`other`"):
+                icu.other_workouts({"other": other})
 
 
 if __name__ == "__main__":

@@ -1,4 +1,5 @@
 .env
+.env.tmp
 .intervals-key
 .scratch/
 .DS_Store

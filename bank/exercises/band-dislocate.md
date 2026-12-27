@@ -2,6 +2,7 @@
 id: band-dislocate
 name: "Band shoulder pass-through"
 pattern: mobility
+area: shoulders
 equipment: [bands]
 reps: "10"
 ---

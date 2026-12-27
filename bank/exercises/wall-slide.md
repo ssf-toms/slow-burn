@@ -2,6 +2,7 @@
 id: wall-slide
 name: "Wall slide"
 pattern: mobility
+area: shoulders
 equipment: [bodyweight]
 reps: "10"
 ---

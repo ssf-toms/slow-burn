@@ -2,6 +2,7 @@
 id: puppy-stretch
 name: "Puppy stretch"
 pattern: mobility
+area: shoulders
 equipment: [bodyweight]
 hold: "45 s"
 ---

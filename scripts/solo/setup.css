@@ -1,0 +1,28 @@
+/* Setup and connecting intervals.icu (screens/setup.js, screens/connect.js) */
+.go { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: .2rem 1.2rem; }
+.go nav { display: flex; flex-wrap: wrap; gap: 0 1.2rem; }
+.go a { color: var(--plum); min-height: 44px; display: inline-flex; align-items: center; text-underline-offset: 3px; }
+.starters { list-style: none; padding: 0; margin: 1.5rem 0; display: grid; gap: .6rem; }
+.starters b { font: 700 1.2rem var(--head); }
+#main > .box, #main fieldset > .box { background: var(--paper); }
+#main fieldset.box { padding: .8rem; }
+.question { margin: 1.2rem 0 1.6rem; }
+.gap-above { margin-top: 1.6rem; }
+input.short { width: 7rem; }
+.daywarn.field { margin: .5rem 0; }
+.daywarn.bad { background: var(--paper); border-color: var(--ember); }
+.usual { margin: 1.8rem 0; }
+.rows { display: grid; gap: .5rem; margin: .8rem 0; }
+.rows > div { display: grid; grid-template-columns: 7rem minmax(0, 1fr); gap: 0 .8rem; align-items: center; }
+.rows select { width: 100%; }
+.rows .off select { border-color: var(--warn-line); }
+.rows p { grid-column: 2; }
+.acts input[type="text"] { flex: 1 1 12rem; min-width: 0; }
+.guide li { margin: .4rem 0; }
+#main a { color: var(--plum); font-weight: 600; text-underline-offset: 3px; }
+code { font-size: .95em; overflow-wrap: anywhere; }
+
+@media (max-width: 34rem) {
+  .rows > div { grid-template-columns: 1fr; }
+  .rows p { grid-column: 1; }
+}
