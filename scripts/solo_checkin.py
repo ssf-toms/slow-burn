@@ -381,38 +381,58 @@ def review(body, today):
 
 
 def effort_messages(c):
-    """{day: what a Quality Session's answer does to its Ladder}, from planner's own state."""
+    """{day: what a Quality Session's answer does to its Ladder}, from planner's own moves."""
     try:
-        after, out = planner.next_state(c.counted(), c.before(), c.bank), {}
+        before = c.before()
     except planner.StepsUnclear:  # chosen on the next screen
         return {}
-    for d in c.last["days"]:
-        w, a = c.quality(d), c.done.get(d["day"])
-        if not w or not a or a["mark"] == "missed" or a["mark"] == "done" and not a["effort"]:
+    after, tested = planner.next_state(c.counted(), before, c.bank), c.tested()
+    out = {}
+    for m in planner.ladder_moves(c.counted(), before, c.bank):
+        a = c.done[m["day"]]
+        if a["mark"] == "done" and not a["effort"]:
             continue
-        if w["sport"] not in after:
-            continue
-        name = f"{planner.LADDER_NAMES[w['ladder']]} {w['sport']}"
-        if c.last["level"] == "light":
-            out[d["day"]] = "Noted. A Light week leaves your steps where they are."
-            continue
-        steps = planner.ladder_steps(c.bank, w["ladder"])
-        step, new = int(w["step"]), after[w["sport"]]["steps"][w["ladder"]]
-        size = solo_week.reps(c.bank[steps[new]]) if new in steps else ""
-        result = planner.outcome(a)
-        if new > step:
-            text = f"Manageable. Your next {name} goes one step up, to {size}."
-        elif new < step:
-            text = f"Very hard again, so your next {name} goes one step down, to {size}."
-        elif result == "climb":
-            text = f"Manageable. You're on the top step, so your next {name} is the same."
+        w = m["workout"]
+        if w["sport"] in tested:
+            out[m["day"]] = (f"Noted. Hard {w['sport']}s go one step down after a test, so your next "
+                             f"{ladder_name(w)} is {step_size(c.bank, w, after[w['sport']]['steps'][w['ladder']])}.")
         else:
-            said = {"failed": "Very hard."}.get(result, "Fine." if a["mark"] == "partly" else "Tough, but you did it.")
-            text = f"{said} Your next {name} stays at this step ({size})."
-            if result == "failed" and planner.moved(c.bank, w["ladder"], step, -1) != step:
-                text += " If the next one is this hard too, it drops a step."
-        out[d["day"]] = text
+            out[m["day"]] = move_message(c.bank, m, a)
     return out
+
+
+def ladder_name(w):
+    return f"{planner.LADDER_NAMES[w['ladder']]} {w['sport']}"
+
+
+def step_size(bank, w, step):
+    """A step of the Workout's Ladder in a few words: "3 × 8 min", or "step 2"."""
+    steps = planner.ladder_steps(bank, w["ladder"])
+    return steps.get(step) and solo_week.reps(bank[steps[step]]) or f"step {step}"
+
+
+def move_message(bank, m, answer):
+    """One of planner.ladder_moves in words (picking rule 2)."""
+    w, result, own, new = m["workout"], m["result"], m["own"], m["step"]
+    name, size, step = ladder_name(w), step_size(bank, w, new), int(w["step"])
+    felt = {"climb": "Manageable.", "failed": "Very hard."}.get(
+        result, "Fine." if answer["mark"] == "partly" else "Tough, but you did it.")
+    if step < own:
+        return f"This was easier than your step, so nothing changes. Your next {name} is still {size}."
+    if step > own and new == own:
+        return f"{felt} This was above your step, so nothing changes. Your next {name} is still {size}."
+    if step > own:
+        return f"Manageable, and above your step. Your next {name} goes up to {size}."
+    if new > own:
+        return f"Manageable. Your next {name} goes one step up, to {size}."
+    if new < own:
+        return f"Very hard again, so your next {name} goes one step down, to {size}."
+    if result == "climb":
+        return f"Manageable. You're on the top step, so your next {name} is the same."
+    text = f"{felt} Your next {name} stays at this step ({size})."
+    if m["failed"] and planner.moved(bank, w["ladder"], own, -1) != own:
+        text += " If the next one is this hard too, it drops a step."
+    return text
 
 
 def choices(body, today):
@@ -577,8 +597,9 @@ def reported_line(c):
 
 
 def ladders_line(c):
-    if c.last["level"] == "light" or not planner.ladder_sports(c.profile):
+    if not planner.ladder_sports(c.profile):
         return None
+    moves = {m["day"]: m for m in planner.ladder_moves(c.counted(), c.before(), c.bank)}
     out = []
     for d in c.last["days"]:
         w, a = c.quality(d), c.done.get(d["day"])
@@ -586,14 +607,21 @@ def ladders_line(c):
             continue
         if not a or a["mark"] == "missed":
             out.append(f"{w['id']} {'missed' if a else 'not reported'}")
-        elif a["mark"] == "done" and not a["effort"]:
-            out.append(f"{w['id']} done, effort not given → repeat")
         else:
-            how = f"at {a['effort']}/10" if a["effort"] else "partly done"
+            how = f"at {a['effort']}/10" if a["effort"] else "partly done" if a["mark"] == "partly" else "done, effort not given"
             cut = f" ({a['cut']} cut)" if a["cut"] else ""
-            result = planner.outcome(a)
-            out.append(f"{w['id']} {how}{cut} → {'repeat, a failed attempt' if result == 'failed' else result}")
+            out.append(f"{w['id']} {how}{cut}" + (f" → {move_words(moves[d['day']])}" if d["day"] in moves else ""))
     return f"Ladders: {' · '.join(out)}" if out else None
+
+
+def move_words(m):
+    """One of planner.ladder_moves as the Review has it."""
+    step = int(m["workout"]["step"])
+    if step != m["own"] and m["step"] == m["own"]:
+        return f"{'above' if step > m['own'] else 'below'} the current step, no change"
+    if m["step"] < m["own"]:
+        return "drop a step, a second failed attempt"
+    return "repeat, a failed attempt" if m["result"] == "failed" else m["result"]
 
 
 def reasoning(c, plan, changed):

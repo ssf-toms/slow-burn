@@ -211,6 +211,57 @@ class LastWeek(Page):
         self.assertIn("If the next one is this hard too, it drops a step", got["messages"]["Tue"])
         self.assertIn("stays at this step", got["messages"]["Thu"])
 
+    def hard(self, tue="th-2", thu="run-tempo-2", level="normal"):
+        """Last week with these Quality Sessions. It was planned from th-2 and run-tempo-2."""
+        text = self.last.read_text(encoding="utf-8").replace("level: normal", f"level: {level}")
+        for was, now in (("th-2 ", tue), ("run-tempo-2 ", thu)):
+            text = text.replace(f"| {was}", f"| {now} ", 1)
+        self.last.write_text(text, encoding="utf-8")
+
+    def said_of(self, workout, effort, **more):
+        """What the page says of Tuesday's ride."""
+        original = self.last.read_text(encoding="utf-8")
+        self.hard(workout, **more)
+        got = self.review({"Tue": {"mark": "done", "effort": effort}})["messages"]["Tue"]
+        self.last.write_text(original, encoding="utf-8")
+        return got
+
+    def test_a_step_above_or_below_says_what_it_does(self):
+        above, below = "This was above your step, so nothing changes", "This was easier than your step, so nothing changes"
+        for workout, effort, texts in (
+                ("th-3", 7, ("Manageable, and above your step", "goes up to 2 × 20 min")),
+                ("th-4", 7, ("Manageable, and above your step", "goes up to 2 × 20 min")),
+                ("th-3", 8, ("Tough", above, "still 3 × 8 min")),
+                ("th-4", 10, ("Very hard", above, "still 3 × 8 min")),
+                ("th-1", 5, (below, "still 3 × 8 min")),
+                ("th-1", 9, (below, "still 3 × 8 min"))):
+            for level in ("normal", "light"):
+                with self.subTest(workout=workout, effort=effort, level=level):
+                    said = self.said_of(workout, effort, level=level)
+                    for text in texts:
+                        self.assertIn(text, said)
+                    self.assertNotIn("drops a step", said)
+
+    def test_a_light_week_says_what_its_effort_means_too(self):
+        self.assertIn("one step up, to 3 × 10 min", self.said_of("th-2", 6, level="light"))
+
+    def test_two_sessions_on_one_ladder_each_say_what_they_do(self):
+        self.hard("th-2", "th-2")
+        got = self.review({"Tue": {"mark": "done", "effort": 9}, "Thu": {"mark": "done", "effort": 9}})["messages"]
+        self.assertIn("If the next one is this hard too, it drops a step", got["Tue"])
+        self.assertIn("one step down, to 4 × 5 min", got["Thu"])
+        got = self.review({"Tue": {"mark": "done", "effort": 6}, "Thu": {"mark": "done", "effort": 6}})["messages"]
+        self.assertIn("one step up, to 3 × 10 min", got["Tue"])
+        self.assertIn("easier than your step", got["Thu"])
+
+    def test_a_test_in_the_same_week_has_the_last_word(self):
+        self.hard("th-2", "th-2")
+        text = self.last.read_text(encoding="utf-8")
+        self.last.write_text(text.replace("| Quality        | th-2", "| Test | ftp-ramp-test", 1), encoding="utf-8")
+        got = self.review({"Tue": {"mark": "done"}, "Thu": {"mark": "done", "effort": 6}})["messages"]
+        self.assertIn("after a test", got["Thu"])
+        self.assertIn("3 × 8 min", got["Thu"])  # up to th-3, then down one
+
     def test_it_lists_what_is_still_to_answer(self):
         got = self.review({"Tue": {"mark": "done"}, "Wed": {"mark": "swapped"}, "Sat": {"mark": "done"}})
         self.assertEqual(got["unanswered"], [{"day": "Tue", "what": "effort"}, {"day": "Wed", "what": "sport"},
@@ -582,6 +633,22 @@ class Saving(Planning):
         self.post("/api/save", {**body, "days": [d["row"] for d in view["days"]]})
         self.assertEqual(len(planner.read_record(self.last)["next"]), 1)
         self.assertNotIn("ss-5", planner.read_record(self.last)["next"][0])
+
+    def test_the_review_says_what_a_hard_session_did_to_its_ladder(self):
+        original = self.last.read_text(encoding="utf-8")
+        for workout, effort, line, step in (
+                ("th-1", 5, "th-1 at 5/10 → below the current step, no change", "th-2"),
+                ("th-4", 9, "th-4 at 9/10 → above the current step, no change", "th-2"),
+                ("th-3", 6, "th-3 at 6/10 → climb", "th-4")):
+            with self.subTest(workout):
+                self.last.write_text(original.replace("| th-2 ", f"| {workout} ", 1).replace(
+                    "level: normal", "level: light"), encoding="utf-8")
+                body, view = self.draft(done={"Tue": {"mark": "done", "effort": effort},
+                                              "Thu": {"mark": "done", "effort": 8}})
+                self.post("/api/save", {**body, "days": [d["row"] for d in view["days"]]})
+                self.assertIn(f"- Ladders: {line} · run-tempo-2 at 8/10 → repeat", self.last.read_text(encoding="utf-8"))
+                self.assertIn(step, planner.read_record(self.last)["next"][0])
+                (self.dir / "weeks" / "2026-W45.md").unlink()
 
     def test_after_weeks_without_a_plan_the_steps_can_drop(self):
         body, view = self.draft(ladders="drop")  # no week was left out, so there's nothing to choose

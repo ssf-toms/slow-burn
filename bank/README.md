@@ -209,14 +209,16 @@ The Core `pt` Workout (`kind: pt`, `sport: pt`) is retired too, with the `pt` ti
 1. **Quality pairing:** applies to each Primary sport that has Ladders (ride and run), using the Quality slots the Week Template gives it (generation rule 2 in `docs/planning-rules.md`):
    - **Two slots** (the only such sport): the first Quality day of the week alternates week to week between the **Threshold** and **VO2max** Ladders. The second is always **Sweet Spot**. In the maintainer's template that's Tuesday and Thursday.
    - **One slot** (two or three such sports): the slot rotates week to week, Sweet Spot → Threshold → VO2max.
-   - **When the rotation moves on:** only after its Session was done. A missed or partly done Session, or a Light week, leaves it where it was. If a profile change leaves the Ladder it's on out of the slot's rotation, it starts at the first one of the new rotation.
-   - **Light week:** the one Quality slot is either Endurance or one Sweet Spot Workout a step *below* your current step.
+   - **When the rotation moves on:** only after its Session was done, at the athlete's current step or above. A missed or partly done Session, or one at a step below, leaves it where it was. Light weeks count like any other. If a profile change leaves the Ladder it's on out of the slot's rotation, it starts at the first one of the new rotation.
+   - **Light week:** the one Quality slot is either Endurance or one Sweet Spot Workout a step *below* your current step, which leaves the Ladder where it is (rule 2).
    - **Run:** run Tempo plays Sweet Spot's role, so a run's two-slot pattern is Threshold or VO2max, then Tempo; its one-slot rotation is Tempo → Threshold → VO2max; and a Light run slot is Endurance or a Tempo step below.
-2. **Climbing:**
+2. **Climbing:** for each Primary sport that has Ladders, in Light weeks as in any other. The first three rules are for a Session at the athlete's current step:
    - Completed at an effort of 7/10 or below: next step.
    - 8/10, one rep cut short, or only partly done (`~`): repeat the same step.
    - Two failed attempts in a row: drop a step. A failed attempt is an effort of 9/10 or more, or more than one rep cut short. A missed Session isn't an attempt: stay on the same step. The reps cut short are in the Session's `Done` cell (`✓ 8 (2 cut)`, `docs/week-records.md`).
-   - After a Light week: stay on the same step.
+   - A step **above** the current one, chosen freely: completed at 7/10 or below, the next step is one up from the step that was done, or the top step. Otherwise the Ladder stays where it is. It doesn't count as a failed attempt, and doesn't break a run of them.
+   - A step **below** the current one: the Ladder stays where it is, whatever the effort. It doesn't count as a failed attempt, and doesn't break a run of them.
+   - Two Sessions on one Ladder in a week: apply them in day order, each to the step the one before left.
    - After a retest (the FTP test for ride, the run test for run): drop one step on every Ladder of that sport, because the targets just got harder. Setting a new number by hand, without a test, leaves the Ladders alone.
    - Top step completed at 7/10 or below: hold there.
    - After one or more weeks without a Week Record: the athlete may choose to drop one step on every Ladder, to ease back in. It's optional: ask, and otherwise stay on the same steps. Failed attempts from before a drop don't count any more.
