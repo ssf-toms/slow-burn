@@ -149,6 +149,53 @@ class Changing(Adjusting):
         self.post("/api/adjust/save", rest)
         self.assertEqual(planner.read_record(self.last)["level"], "normal")
 
+    def test_a_strength_add_on_counts_as_a_training_day_and_a_mobility_one_does_not(self):
+        body, view = self.open()
+        rest = self.rested(body, view, "Wed")
+        self.assertIn("4 training days instead of 5", self.post("/api/adjust/week", rest)["lighter"])
+        friday = dict(self.by_day(view)["Fri"]["row"], workouts=["rec-walk"])
+        moved = self.put(rest, dict(friday, addon=["cat-cow", "couch-stretch"]))
+        self.assertIn("4 training days instead of 5", self.post("/api/adjust/week", moved)["lighter"])
+        moved = self.put(rest, dict(friday, addon=["push-up", "dead-bug"]))
+        self.assertIsNone(self.post("/api/adjust/week", moved)["lighter"])
+
+    def test_each_kind_of_add_on_is_shown_with_its_own_rounds_and_name(self):
+        body, view = self.open()
+        thursday = self.by_day(view)["Thu"]["row"]
+        for addon, title, rounds, said in ((["cat-cow", "couch-stretch"], "Straight after: Mobility Add-on", 2, "of mobility"),
+                                           (["push-up", "dead-bug"], "Straight after: Strength Add-on", 3, "of strength")):
+            with self.subTest(addon=addon):
+                day = self.by_day(self.post("/api/adjust/week", self.put(body, dict(thursday, addon=addon))))["Thu"]
+                part = day["parts"][-1]
+                self.assertEqual((part["title"], part["rounds"], part["mobility"]), (title, rounds, rounds == 2))
+                self.assertRegex(day["summary"], rf"plus about \d+ min {said}$")
+
+    def test_the_new_warnings_are_in_plain_words(self):
+        body, view = self.open()
+        days = self.by_day(view)
+        def said(day, **row):
+            return self.texts(self.post("/api/adjust/week", self.put(body, dict(days[day]["row"], **row))))
+        strength, mobility = ["push-up", "dead-bug"], ["cat-cow", "couch-stretch"]
+        self.assertIn("Thursday: Strength exercises after a hard Session make a hard day harder.", said("Thu", addon=strength))
+        self.assertNotIn("Thursday", said("Thu", addon=mobility))
+        self.assertIn("Friday: A Rest day has nothing after it.", said("Fri", addon=mobility))
+        self.assertIn("Wednesday: An Add-on is either strength or mobility, not both.", said("Wed", addon=["push-up", "cat-cow"]))
+        self.assertIn("That makes 6 training days. A Normal week has 5 for you.",
+                      said("Fri", workouts=["rec-walk"], addon=strength))
+
+    def test_the_first_day_back_with_a_strength_add_on(self):
+        body, view = self.open()
+        easy = self.moved(self.rested(body, view, "Wed"), "Thu", "Sun")  # Thursday is an easy run now
+        thursday = dict(self.by_day(view)["Thu"]["row"], session="Recovery", extend=None)
+        mobility = ["hip-90-90", "cat-cow", "thread-the-needle", "ankle-knee-to-wall", "hamstring-fold", "wall-slide"]
+        strength = ["push-up", "dead-bug"]
+        for workouts, addon, warned in ((mobility, [], False), (mobility, ["couch-stretch", "open-book"], False),
+                                        (mobility, strength, True), (["rec-walk"], strength, False)):
+            with self.subTest(workouts=workouts, addon=addon):
+                week = self.put(easy, dict(thursday, workouts=workouts, addon=addon))
+                said = self.texts(self.post("/api/adjust/week", {**week, "ill": ["Wed"]}))
+                self.assertEqual("Thursday: This is your first training day after being ill" in said, warned)
+
     def test_after_an_ill_day_the_first_day_back_is_an_easy_one(self):
         body, view = self.open()
         rest = self.rested(body, view, "Wed")

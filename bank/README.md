@@ -40,7 +40,7 @@ Run Workouts write their pace as `{easy_run_pace}` or `{threshold_run_pace}`, fi
 
 ## Exercises
 
-A single strength or mobility movement (ADR 0004). Strength Sessions and Strength Add-ons have no Workout of their own: each Check-in composes them from Exercises, and the Week Plan lists the Exercise IDs. Mobility Sessions are composed from `mobility` Exercises too, or use a whole `kind: mobility` Workout (picking rule 9). Exercise IDs share one namespace with Workout IDs, so no two files may use the same `id`.
+A single strength or mobility movement (ADR 0004). Strength Sessions and Add-ons have no Workout of their own: each is composed from Exercises, and the Week Plan lists the Exercise IDs. Mobility Sessions are composed from `mobility` Exercises too, or use a whole `kind: mobility` Workout (picking rule 9). Exercise IDs share one namespace with Workout IDs, so no two files may use the same `id`.
 
 An Exercise is recognised by its folder alone: every file in an `exercises/` folder (`bank/exercises/`, `athlete/bank/exercises/`) is an Exercise, and every file elsewhere is a Workout. A file outside `exercises/` that has a `pattern` fails the mechanical checks with "Exercises go in exercises/".
 
@@ -158,7 +158,8 @@ Swims need a `pool` and are pushed as notes. Each is a warm-up, drills, a main s
 
 ### Strength, mobility, recovery, test
 
-- **Strength Sessions** and **Strength Add-ons** are composed from the Exercises below (picking rule 6). A Strength Session of 5–6 Exercises is about 30–40′; an Add-on of 2–3 is 12–15′, after an Endurance Session or a Test Session's spin only.
+- **Strength Sessions** and **strength Add-ons** are composed from the Exercises below (picking rule 6). A Strength Session of 5–6 Exercises is about 30–40′; an Add-on of 2–3 is 12–15′. Slow Burn plans one only after an Endurance Session or a Test Session's spin; the athlete may choose one after any Session ("One Session a day" in `docs/planning-rules.md`).
+- **Mobility Add-ons** are composed from the mobility Exercises (picking rule 9), only when the athlete chooses one.
 - **Mobility Sessions** (~30′) come from the whole Bank, Core and Personal (picking rule 9). The Core Bank has no mobility Workout: a routine of your own, such as a physical-therapy routine, is a Personal Workout with `kind: mobility` and `sport: mobility` (`/add-workout`).
 - **Recovery:** [rec-walk](recovery/rec-walk.md), a 30–60′ walk. A Recovery Day is a Mobility Session, a walk, rest or a recovery-type `other` activity, never a ride (picking rule 8).
 - **FTP test:** [ftp-ramp-test](test/ftp-ramp-test.md), the MyWhoosh Ramp Test (a calendar note pointing to MyWhoosh, not a pushed workout), then [test-spin](test/test-spin.md), a 20′ easy spin. Without a smart trainer there's no Core FTP test: add your own as a Personal test Workout (picking rule 7).
@@ -238,16 +239,16 @@ The Core `pt` Workout (`kind: pt`, `sport: pt`) is retired too, with the `pt` ti
 
    If `alternatives: on`, every Endurance Session names an Alternative of similar effort in another tiered sport, which you can swap in on the day. `push-week` offers the first Alternative on the Workout's list that the profile can use. Where the Week Template names one (`ride (alt: swim)`), pick a Workout whose first usable Alternative is that sport: the 50′ rides offer a swim first, the other rides and the runs offer a run or ride first and a swim after it.
 5. **Endurance variety:** never the same Workout twice in one week. Prefer a different Workout from the one on the same day last week.
-6. **Strength:** only if strength is tiered. Compose each Strength Session and Add-on from the Exercises whose Equipment the day's Place has, never one on the profile's `avoid` list:
+6. **Strength:** only if strength is tiered. In this rule an Add-on is a strength one; mobility Add-ons follow rule 9. Compose each Strength Session and Add-on from the Exercises whose Equipment the day's Place has, never one on the profile's `avoid` list:
    - **Size:** aim for 5–6 Exercises in a Strength Session and 2–3 in an Add-on. `push-week` only rejects clear mistakes: a Session outside 3–8 or an Add-on outside 2–4. No Exercise twice in one row.
-   - **Balance:** all the strength in the week, Sessions and Add-ons together, covers squat, hinge, push, pull, carry and core. A lone Strength Session in a week is full-body, covering all six itself. A week whose only strength is an Add-on or two (strength Occasional, say) can't hold all six: cover them over two or three weeks, starting with the patterns last week's Add-ons missed.
+   - **Balance:** all the strength in the week, Sessions and Add-ons together, covers squat, hinge, push, pull, carry and core. An Add-on counts whatever Session it follows. A lone Strength Session in a week is full-body, covering all six itself. A week whose only strength is an Add-on or two (strength Occasional, say) can't hold all six: cover them over two or three weeks, starting with the patterns last week's Add-ons missed.
    - **Variety:** prefer Exercises not used last week (read last week's Plan rows), and vary between Sessions in the same week.
    - **Loaded first:** in a Strength Session, prefer Exercises that use the Place's weights (kettlebell, dumbbells, barbell, cable, machines) over bands and bodyweight for squat, hinge, push and pull. Vary among the loaded ones first, and repeat one from last week before falling back to bands or bodyweight. Add-ons may use any.
    - **Dose:** rounds by Level, Light 2, Normal 3, Push 4. `push-week` writes the rounds into the note, so the Plan row lists only the Exercise IDs, in order.
    - **Gap:** if no Exercise fits a pattern, cover it elsewhere in the week; if nothing in the week can, it's a gap. A pattern the profile's `avoid` list leaves with no Exercise at any Place is an accepted gap: the other patterns cover it, and it isn't warned about. When that pattern is carry, a Strength Session takes a second core Exercise in its place.
 7. **Tests:** always optional, and only when the athlete asks. Never schedule, suggest or remind them of one, and never call one due or overdue: Slow Burn works on an estimate and on effort. When they ask, the test replaces the week's first Quality Session of that sport, and afterwards that sport's Ladders drop a step (rule 2).
-   - **FTP test:** only if ride is Primary. A Test row is `ftp-ramp-test, test-spin`, optionally with an Add-on, and comes to about 60–75′. Without a smart trainer the Core Bank has no FTP test: a Personal `kind: test`, `sport: ride` Workout (an outdoor 20′ test, say, added with `/add-workout`) takes its place, alone or followed by `test-spin`.
-   - **Run test:** only if run is Primary. A Test row is `run-test-20` alone, about 50′. Not in the same week as the FTP test.
+   - **FTP test:** only if ride is Primary. A Test row is `ftp-ramp-test, test-spin`, optionally with a strength Add-on (or a mobility one, if the athlete chooses it), and comes to about 60–75′. Without a smart trainer the Core Bank has no FTP test: a Personal `kind: test`, `sport: ride` Workout (an outdoor 20′ test, say, added with `/add-workout`) takes its place, alone or followed by `test-spin`.
+   - **Run test:** only if run is Primary. A Test row is `run-test-20`, about 50′. Slow Burn plans no Add-on after it. Not in the same week as the FTP test.
 8. **Walk:** for Recovery Days the template gives a walk, or as a stand-in on the day for any Session when you're too tired. Never a recovery ride.
 9. **Mobility:** only if mobility is tiered. A Mobility Session is one of these, from Core and Personal alike, never with an Exercise on the profile's `avoid` list:
    - a whole `kind: mobility` Workout (such as a physical-therapy routine kept as a Personal Workout);
@@ -256,6 +257,8 @@ The Core `pt` Workout (`kind: pt`, `sport: pt`) is retired too, with the `pt` ti
 
    It's one activity, so the last isn't a Pairing.
 
-   **Dose:** composed mobility is 2 rounds at every Level, Light, Normal and Push alike: mobility Exercises are held for time or done as slow reps, for maintenance, so the Level changes the strength rounds and the training days, never the mobility. `push-week` pushes a composed block as one note, "Mobility (2 rounds)", moving slowly between the holds.
+   **Mobility Add-on:** 2–3 mobility Exercises straight after a Session, and only when the athlete chooses it: never plan or suggest one unasked. `push-week` rejects one outside 2–4. Its Exercises count toward the week's areas like any others, whatever Session it follows, and the day stays a Recovery Day if it was one.
+
+   **Dose:** composed mobility is 2 rounds at every Level, Light, Normal and Push alike: mobility Exercises are held for time or done as slow reps, for maintenance, so the Level changes the strength rounds and the training days, never the mobility. `push-week` pushes a composed block as one note, "Mobility (2 rounds)", or "Add-on (2 rounds)" for an Add-on, moving slowly between the holds.
 
    Before a Strength Session, use a whole `kind: mobility` Workout if there is one. Vary the mix on the Recovery Days, following any preference in the profile's Notes ("PT most days, Bank mobility now and then"): nothing in the profile locks a routine in. Prefer mobility Exercises not used last week, and cover hips, thoracic spine, ankles, hamstrings and shoulders across the week. With `mobility+strength` in `pairings`, a Mobility Session may come before a Strength Session in one row: a mobility block and a strength block are separate notes even when their Exercise IDs are adjacent.

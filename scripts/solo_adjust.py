@@ -152,7 +152,7 @@ class Adjustment:
         """A sentence when the changes leave the week lighter than its Level, or None."""
         kinds = [cell["kind"] for cell in planner.template_cells(self.profile, self.level).values()]
         usual = kinds.count("Quality"), len(kinds) - kinds.count("Recovery")
-        old, now = counts(self.old), counts(self.plan["days"])
+        old, now = (counts(days, self.bank) for days in (self.old, self.plan["days"]))
         parts = [f"{n} {word}{'' if n == 1 else 's'} instead of {most}" for n, was, most, word in
                  zip(now, old, usual, ("hard Session", "training day")) if n < was and n < most]
         name = self.level.capitalize()
@@ -202,9 +202,9 @@ def content(d):
     return {k: v for k, v in planner.plan_row(d).items() if k not in ("day", "date", "done")}
 
 
-def counts(days):
-    """(Quality Sessions, training days)."""
-    training = [d["session"] for d in days if d["workouts"] and d["session"] not in ("Recovery", "")]
+def counts(days, bank):
+    """(Quality Sessions, training days). A day still waiting for a Workout is neither."""
+    training = [d["session"] for d in days if (d["workouts"] or d["addon"]) and icu.training_day(d, bank)]
     return training.count("Quality"), len(training)
 
 

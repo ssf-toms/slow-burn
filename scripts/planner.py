@@ -597,12 +597,13 @@ def fit(cells, unavailable, profile):
 
 def hard_day_back(days):
     """The Illness rule (docs/planning-rules.md): the first day back, if it isn't Endurance or a
-    walk, or None. `days` are (day, Session kind, what it holds as the template's activities).
-    A walk on a Recovery Day is a day back, but mobility and rest aren't."""
-    for day, kind, activities in days:
+    walk, or None. `days` are (day, Session kind, what it holds as the template's activities,
+    whether a strength Add-on follows). A walk on a Recovery Day is a day back, but mobility and
+    rest aren't, unless a strength Add-on makes them a training day."""
+    for day, kind, activities, strength_addon in days:
         if kind == "Endurance" or kind == "Recovery" and "walk" in activities:
             return None
-        if kind not in ("Recovery", ""):
+        if icu.is_training(kind, strength_addon):
             return day
     return None
 
@@ -613,7 +614,8 @@ def ease_in(cells, notes, profile):
     apart; without one, or when it's a class, it's a walk. Takes what `fit` returned."""
     out, notes = dict(cells), dict(notes)
     # Of an ` or `, only what every choice has is certain.
-    first = hard_day_back((d, c["kind"], set.intersection(*map(set, c["options"]))) for d, c in out.items() if c)
+    first = hard_day_back((d, c["kind"], set.intersection(*map(set, c["options"])), c["addon"])
+                          for d, c in out.items() if c)
     if first is None:
         return out, notes
     fixed = (profile.get("availability") or {}).get("fixed") or {}

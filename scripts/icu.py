@@ -504,14 +504,23 @@ def grouped(ids, bank):
     return out
 
 
+def all_mobility(exercises):
+    return all(map(is_mobility, exercises))
+
+
+def rounds_of(exercises, level):
+    """A composed block's rounds: strength by the Level, mobility the same at every Level."""
+    return MOBILITY_ROUNDS if all_mobility(exercises) else ROUNDS.get(level, ROUNDS["normal"])
+
+
 def composed_note(exercises, level, title=None):
-    """One composed block as a note Workout (ADR 0004). Strength takes its rounds from the
-    Level; a mobility block is slow rounds, the same at every Level."""
-    if all(is_mobility(e) for e in exercises):
-        rounds, title = MOBILITY_ROUNDS, title or "Mobility"
+    """One composed block as a note Workout (ADR 0004)."""
+    rounds = rounds_of(exercises, level)
+    if all_mobility(exercises):
+        title = title or "Mobility"
         how = "moving slowly from one to the next, breathing into each hold"
     else:
-        rounds, title = ROUNDS.get(level, ROUNDS["normal"]), title or "Strength"
+        title = title or "Strength"
         how = "resting 60–90 s between rounds"
     lines = [f"- {e['name']} × {e.get('reps') or e.get('hold')}: {e['cue']}" for e in exercises]
     return dict(id="+".join(e["id"] for e in exercises), name=f"{title} ({rounds} rounds)",
@@ -527,6 +536,22 @@ def composed(ids, bank, level):
 def addon_not_exercises(d, bank):
     """The Add-on cell's IDs that aren't Exercises: it holds Exercises only."""
     return [i for i in d["addon"] if not is_exercise(bank[i])]
+
+
+def has_strength_addon(d, bank):
+    """Whether a row's Add-on has a strength Exercise. IDs the Bank lacks don't count."""
+    return any(i in bank and is_exercise(bank[i]) and not is_mobility(bank[i]) for i in d["addon"])
+
+
+def is_training(session, strength_addon):
+    """Whether a day is a training day, not a Recovery Day (GLOSSARY.md): its Session isn't
+    Recovery, or a strength Add-on follows it. A mobility Add-on changes nothing."""
+    return session not in ("Recovery", "") or strength_addon
+
+
+def training_day(d, bank):
+    """`is_training` for a Plan row."""
+    return is_training(d["session"], has_strength_addon(d, bank))
 
 
 def pairing_problem(session, workouts, pairings):
@@ -553,8 +578,6 @@ def plan_problems(d, bank, level, profile, place):
     problems = []
     if d["session"] not in SESSION_KINDS:
         problems.append(f"unknown Session '{d['session']}'")
-    if d["addon"] and d["session"] not in ("Endurance", "Test"):
-        problems.append(PlanWarning("Add-on only allowed on Endurance or Test rows"))
     ids = row_ids(d)
     unknown_other = [w for w in ids if w.startswith(OTHER) and w not in bank]
     for w in unknown_other:
@@ -611,9 +634,22 @@ def composition_problems(d, bank):
     elif d["addon"]:
         sized = size_problem("an Add-on", len(d["addon"]), ADD_ON_BLOCK)
         problems += [PlanWarning(sized)] if sized else []
+        problems += addon_problems(d, bank)
     exercise_ids = [i for i in row_ids(d) if is_exercise(bank[i])]
     for i in dict.fromkeys(i for i in exercise_ids if exercise_ids.count(i) > 1):
         problems.append(PlanWarning(f"{i} is in the row twice"))
+    return problems
+
+
+def addon_problems(d, bank):
+    """What an Add-on may follow ("One Session a day", docs/planning-rules.md)."""
+    problems = []
+    if d["session"] == "Quality" and has_strength_addon(d, bank):
+        problems.append(PlanWarning("a strength Add-on after a Quality Session"))
+    if d["session"] == "Recovery" and not d["workouts"]:
+        problems.append(PlanWarning("an Add-on on a Rest day: rest is the whole day"))
+    if len({is_mobility(bank[i]) for i in d["addon"]}) > 1:
+        problems.append(PlanWarning("an Add-on is all strength or all mobility, not both"))
     return problems
 
 
@@ -643,6 +679,7 @@ def extended(workout_text, minutes):
 
 # ── whole-week checks: warnings, never refusals ──────────────────────────
 LADDER_SPORTS = ("ride", "run")  # the sports with Ladders
+FEWER_DAYS = {"light": 2, "normal": 1, "push": 0}  # generation rule 1: below days_per_week
 QUALITY_MAX = {"light": 1, "normal": 2, "push": 2}  # generation rule 2, docs/planning-rules.md
 STRENGTH_PATTERNS = ("squat", "hinge", "push", "pull", "carry", "core")
 # Endurance lengths by Level (picking rule 4, bank/README.md): minutes, but metres for swims.
@@ -661,6 +698,25 @@ def workout_length(w):
     else:
         m = re.fullmatch(r"(\d+)", str(w["duration_min"]))
     return int(m.group(1)) if m else None
+
+
+def training_days(profile, level):
+    """How many training days a week of this Level has (generation rule 1, docs/planning-rules.md),
+    or None if the profile doesn't say."""
+    days = str((profile.get("availability") or {}).get("days_per_week") or "")
+    return int(days) - FEWER_DAYS[level] if re.fullmatch(r"[0-9]+", days) else None
+
+
+def training_day_warnings(days, bank, level, profile):
+    """Generation rule 1: at least one Recovery Day, and no more training days than the Level has."""
+    out, training = [], sum(training_day(d, bank) for d in days)
+    # A day with no Session is an unplanned day in a partial week, which may have been a Recovery Day.
+    if training == len(days):
+        out.append("no Recovery Day: every week has at least one")
+    most = training_days(profile, level)
+    if most is not None and training > most:
+        out.append(f"{training} training days: a {level.capitalize()} week has {most} for this profile")
+    return out
 
 
 def quality_warnings(days, level, profile):
@@ -731,13 +787,8 @@ def strength_warnings(days, bank, profile):
 def week_warnings(days, bank, level, profile):
     """Checks on the whole week, as sentences. They only warn: `push-week` still goes ahead."""
     level = level if level in QUALITY_MAX else "normal"  # as ROUNDS does
-    out = (quality_warnings(days, level, profile) + endurance_warnings(days, bank, level)
-           + strength_warnings(days, bank, profile))
-    # Generation rule 1 (docs/planning-rules.md). A day with no Session is an unplanned day in a
-    # partial week, which may have been one.
-    if all(d["session"] and d["session"] != "Recovery" for d in days):
-        out.append("no Recovery Day: every week has at least one")
-    return out
+    return (quality_warnings(days, level, profile) + endurance_warnings(days, bank, level)
+            + strength_warnings(days, bank, profile) + training_day_warnings(days, bank, level, profile))
 
 
 def build_events(fm, days, bank, profile):

@@ -260,6 +260,16 @@ class Composed(Drafting):
         self.assertEqual(plan["warnings"], ["the week's strength misses carry"])
         self.assertIn("carry", plan["gaps"][0])
 
+    def test_a_mobility_add_on_covers_areas_whatever_it_follows(self):
+        days = [dict(self.day(self.draft(rider()), day), workouts=[], addon=[], session="Recovery") for day in icu.DAYS]
+        days[4]["workouts"] = ["hip-90-90", "couch-stretch", "cat-cow", "open-book", "calf-stretch", "hamstring-fold"]
+
+        def gaps():
+            return planner.Week(rider(), self.bank, {}, [], "normal", days).gaps()
+        self.assertEqual([g.partition(":")[0] for g in gaps()], ["shoulders"])
+        days[1].update(session="Quality", workouts=["th-2"], addon=["wall-slide", "puppy-stretch"])
+        self.assertEqual(gaps(), [])
+
     def test_composed_mobility_covers_the_five_areas(self):
         for d in self.draft(rider())["days"]:
             areas = [self.bank[i]["area"] for i in d["workouts"] if icu.is_mobility(self.bank[i])]

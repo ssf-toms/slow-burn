@@ -1015,6 +1015,45 @@ setup:
 """
 
 
+class AddOns(unittest.TestCase):
+    """What may follow a Session (docs/planning-rules.md, "One Session a day")."""
+    STRENGTH, MOBILE = "push-up, dead-bug", "cat-cow, couch-stretch"
+
+    def build(self, session, workouts, addon, level="normal"):
+        with_pt(self, INDOOR_PROFILE)
+        return build(week(self, {"Wed": (session, workouts, addon)}, level))
+
+    def test_either_kind_follows_any_other_session_without_a_warning(self):
+        for session, workouts in (("Endurance", "end-ride-60"), ("Test", "ftp-ramp-test, test-spin"),
+                                  ("Recovery", "rec-walk"), ("Recovery", "pt"),
+                                  ("Strength", "kb-goblet-squat, kb-swing, kb-row")):
+            for addon in (self.STRENGTH, self.MOBILE):
+                with self.subTest(session=session, addon=addon):
+                    self.assertEqual(self.build(session, workouts, addon)[1], [])
+
+    def test_only_strength_warns_after_a_quality_session(self):
+        self.assertEqual(self.build("Quality", "th-2", self.MOBILE)[1], [])
+        self.assertEqual(self.build("Quality", "th-2", self.STRENGTH)[1],
+                         ["Wed: a strength Add-on after a Quality Session"])
+
+    def test_a_rest_day_takes_neither_kind(self):
+        for addon in (self.STRENGTH, self.MOBILE):
+            with self.subTest(addon=addon):
+                self.assertEqual(self.build("Recovery", "", addon)[1],
+                                 ["Wed: an Add-on on a Rest day: rest is the whole day"])
+
+    def test_the_two_kinds_are_never_mixed(self):
+        self.assertEqual(self.build("Endurance", "end-ride-60", "push-up, cat-cow")[1],
+                         ["Wed: an Add-on is all strength or all mobility, not both"])
+
+    def test_a_mobility_add_on_is_pushed_with_two_rounds_at_every_level(self):
+        for level in ("light", "normal", "push"):
+            with self.subTest(level=level):
+                e = event(self.build("Quality", "th-2", self.MOBILE, level)[0], "Wed-addon")
+                self.assertEqual(e["name"], "Add-on (2 rounds)")
+                self.assertTrue(e["description"].startswith("2 rounds, moving slowly"))
+
+
 class MaintainerWeek(unittest.TestCase):
     """A Normal week from the maintainer's Week Template, with every kind of Mobility Session."""
     def test_a_normal_week_with_pt_composed_strength_and_mobility_passes(self):
@@ -1223,9 +1262,47 @@ class WeekWarnings(unittest.TestCase):
                 "Wed": ("Endurance", "end-ride-60"), "Thu": ("Quality", "run-tempo-2"),
                 "Fri": ("Endurance", "run-easy-6-8"), "Sat": ("Endurance", "end-ride-60-steps"),
                 "Sun": ("Endurance", "run-easy-8-10")}
-        self.assertEqual(self.warn(rows), ["no Recovery Day: every week has at least one"])
+        self.assertEqual(self.warn(rows), ["no Recovery Day: every week has at least one",
+                                           "7 training days: a Normal week has 5 for this profile"])
         rows["Mon"] = ("", "")  # a partial week: nobody knows what Monday was
-        self.assertEqual(self.warn(rows), [])
+        self.assertNotIn("no Recovery Day: every week has at least one", self.warn(rows))
+
+    def test_a_strength_add_on_makes_a_recovery_day_a_training_day_and_mobility_does_not(self):
+        rows = {"Mon": ("Strength", ALL_PATTERNS), "Tue": ("Quality", "th-2"),
+                "Wed": ("Endurance", "end-ride-60"), "Thu": ("Quality", "run-tempo-2"),
+                "Fri": ("Endurance", "run-easy-6-8"), "Sat": ("Endurance", "end-ride-60-steps"),
+                "Sun": ("Recovery", "rec-walk", "cat-cow, couch-stretch")}
+        self.assertNotIn("no Recovery Day: every week has at least one", self.warn(rows))
+        rows["Sun"] = ("Recovery", "rec-walk", "push-up, dead-bug")
+        self.assertIn("no Recovery Day: every week has at least one", self.warn(rows))
+
+    def test_more_training_days_than_the_level_has(self):
+        rows = {"Mon": ("Strength", ALL_PATTERNS), "Tue": ("Quality", "ss-1"),
+                "Wed": ("Endurance", "end-ride-50"), "Fri": ("Endurance", "run-easy-6-8"),
+                "Sun": ("Recovery", "rec-walk")}
+        self.assertEqual(self.warn(rows, "light"), [])  # 6 days a week: Light has 4
+        rows["Sun"] = ("Recovery", "rec-walk", "push-up, dead-bug")
+        self.assertEqual(self.warn(rows, "light"), ["5 training days: a Light week has 4 for this profile"])
+        for level, days in (("normal", 5), ("push", 6)):
+            with self.subTest(level=level):
+                every = {d: ("Other", "other:chess") for d in icu.DAYS[:days]}
+                self.assertEqual(self.warn(every, level), [])
+                every[icu.DAYS[days]] = ("Other", "other:chess")
+                self.assertIn(f"{days + 1} training days: a {level.capitalize()} week has {days} for this profile",
+                              self.warn(every, level))
+
+    def test_training_days_are_not_counted_without_days_per_week(self):
+        rows = {d: ("Other", "other:chess") for d in icu.DAYS[:6]}
+        for line in ("", "  days_per_week: some\n"):
+            with self.subTest(line=line):
+                profile = example_profile().replace("  days_per_week: 6\n", line)
+                self.assertEqual(self.warn(rows, "light", profile), [])
+
+    def test_a_strength_add_on_counts_for_the_weeks_patterns_whatever_it_follows(self):
+        home = example_profile("profile-home.md")
+        rows = {"Mon": ("Strength", "db-goblet-squat, db-rdl, push-up, db-row"),
+                "Wed": ("Recovery", "rec-walk", "db-suitcase-carry, dead-bug")}
+        self.assertEqual(self.warn(rows, profile=home), [])
 
     def test_push_week_prints_them_and_still_goes_ahead(self):
         athlete_dir(self, example_profile())
@@ -1288,7 +1365,8 @@ class ErrorsAndWarnings(unittest.TestCase):
                 ("normal", {"Tue": ("Quality", "th-2, rec-walk")}, "nothing can be paired"),
                 ("normal", {"Mon": ("Strength", two)}, "needs 3–8 Exercises, has 2"),
                 ("normal", {"Mon": ("Strength", "push-up, dead-bug, push-up")}, "push-up is in the row twice"),
-                ("normal", {"Mon": ("Recovery", "", two)}, "Add-on only allowed"),
+                ("normal", {"Mon": ("Recovery", "", two)}, "Mon: an Add-on on a Rest day"),
+                ("normal", {"Tue": ("Quality", "th-2", two)}, "Tue: a strength Add-on after a Quality Session"),
                 ("normal", {"Tue": ("Quality", "th-2 +15")}, "for Push weeks only"),
                 ("push", {"Tue": ("Quality", "th-2 +25")}, "an Extension is 10–15 min"),
                 ("push", {"Tue": ("Quality", "th-2 +10"), "Thu": ("Quality", "ss-2 +10")},

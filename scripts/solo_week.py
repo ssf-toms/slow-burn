@@ -128,7 +128,12 @@ WORDING = [(re.compile(pattern, re.S), say) for pattern, say in (
         + (" aren't" if "," in ids else " isn't") + " in the Workout Bank any more."),
     (r"unknown Place '@(.+)' \(profile places: .*\)", lambda name, place:
         f"This is planned at “{place}”, which isn't one of the places in your profile any more."),
-    (r"Add-on only allowed on .*", lambda name: "A Strength Add-on only goes after an easy Session."),
+    (r"(\d+) training days: a (\w+) week has (\d+) .*", lambda name, n, level, most:
+        f"That makes {n} training days. A {level} week has {most} for you."),
+    (r"a strength Add-on after a Quality Session", lambda name:
+        "Strength exercises after a hard Session make a hard day harder."),
+    (r"an Add-on on a Rest day.*", lambda name: "A Rest day has nothing after it."),
+    (r"an Add-on is all strength or all mobility.*", lambda name: "An Add-on is either strength or mobility, not both."),
     (r"no (\S+) (?:Workout|Exercise) fits.*?: they need (.+)", lambda name, sport, needs:
         f"Every {sport} Slow Burn has needs something you don't have: " + listed(
             f"your {PACE_NAMES[n]} in the profile" if n in PACE_NAMES else EQUIPMENT.get(n, n)
@@ -154,8 +159,16 @@ def round_minutes(exercises, rounds, each=1.2):
     return max(5, 5 * round(rounds * (each * exercises + 1.25) / 5))
 
 
-def rounds_of(group, level):
-    return icu.MOBILITY_ROUNDS if group.mobility else icu.ROUNDS.get(level, icu.ROUNDS["normal"])
+def block_minutes(exercises, level):
+    return round_minutes(len(exercises), icu.rounds_of(exercises, level), 1.5 if icu.all_mobility(exercises) else 1.2)
+
+
+def addon_exercises(d, bank):
+    return [bank[i] for i in d["addon"] if i in bank and icu.is_exercise(bank[i])]
+
+
+def addon_kind(exercises):
+    return "Mobility" if icu.all_mobility(exercises) else "Strength"
 
 
 def group_title(g):
@@ -201,12 +214,12 @@ def day_look(d, bank):
 
 def day_minutes(d, bank, level):
     """How long the day's Session takes, and its Add-on, both in minutes (0 for none)."""
-    session = sum(round_minutes(len(g), rounds_of(g, level), 1.5 if g.mobility else 1.2) if isinstance(g, icu.Block) else other_minutes(g)
+    session = sum(block_minutes(g, level) if isinstance(g, icu.Block) else other_minutes(g)
                   for g in day_groups(d, bank))
     if d.get("extend"):
         session += d["extend"][1]
-    addon = round_minutes(len(d["addon"]), icu.ROUNDS.get(level, icu.ROUNDS["normal"])) if d["addon"] else 0
-    return session, addon
+    exercises = addon_exercises(d, bank)
+    return session, block_minutes(exercises, level) if exercises else 0
 
 
 def other_minutes(w):
@@ -226,12 +239,12 @@ def day_summary(d, bank, level):
     if hard:
         parts.append(f"{hard} hard, {session} min in all")
     elif blocks:
-        parts += [f"{len(g)} {'gentle ' if g.mobility else ''}exercises, {rounds_of(g, level)} rounds" for g in blocks]
+        parts += [f"{len(g)} {'gentle ' if g.mobility else ''}exercises, {icu.rounds_of(g, level)} rounds" for g in blocks]
         parts.append(f"about {session} min")
     elif session:
         parts.append(f"{session} min{', easy' if d['session'] == 'Endurance' else ''}")
     if addon:
-        parts.append(f"plus about {addon} min of strength")
+        parts.append(f"plus about {addon} min of {addon_kind(addon_exercises(d, bank)).lower()}")
     return ", ".join(parts)
 
 
@@ -306,7 +319,7 @@ def amount(e):
 
 
 def exercises_part(exercises, rounds, field, title=None):
-    return dict(type="exercises", title=title, field=field, rounds=rounds, mobility=icu.is_mobility(exercises[0]),
+    return dict(type="exercises", title=title, field=field, rounds=rounds, mobility=icu.all_mobility(exercises),
                 exercises=[dict(id=e["id"], name=e["name"], amount=amount(e), cue=e["cue"],
                             pattern=PATTERNS[e["pattern"]][0], about=PATTERNS[e["pattern"]][1]) for e in exercises])
 
@@ -317,7 +330,7 @@ def day_parts(d, bank, profile, level):
     groups = day_groups(d, bank)
     for g in groups:
         if isinstance(g, icu.Block):
-            parts.append(exercises_part(g, rounds_of(g, level), "workouts", group_title(g) if len(groups) > 1 else None))
+            parts.append(exercises_part(g, icu.rounds_of(g, level), "workouts", group_title(g) if len(groups) > 1 else None))
             continue
         if len(groups) > 1:
             parts.append(dict(type="heading", text=g["name"]))
@@ -330,9 +343,9 @@ def day_parts(d, bank, profile, level):
             if d.get("extend") and d["extend"][0] == g["id"]:
                 text = icu.extended(text, d["extend"][1])
             parts.append(dict(type="ride", groups=ride_steps(text, profile)))
-    addon = [bank[i] for i in d["addon"] if i in bank and icu.is_exercise(bank[i])]
+    addon = addon_exercises(d, bank)
     if addon:
-        parts.append(exercises_part(addon, icu.ROUNDS.get(level, icu.ROUNDS["normal"]), "addon", "Straight after: Strength Add-on"))
+        parts.append(exercises_part(addon, icu.rounds_of(addon, level), "addon", f"Straight after: {addon_kind(addon)} Add-on"))
     return parts
 
 
@@ -377,8 +390,9 @@ def own_warnings(plan, bank, away=(), ill=False):
     day that isn't easy when the athlete is just back from being ill (docs/planning-rules.md)."""
     out = [f"{d['day']}: You said you can't train on {d['day']}, but it has something planned."
            for d in plan["days"] if d["day"] in away and (d["workouts"] or d["addon"])]
-    first = planner.hard_day_back((d["day"], d["session"], {bank[i]["sport"] for i in d["workouts"] if i in bank})
-                                  for d in plan["days"] if d["workouts"]) if ill else None
+    first = planner.hard_day_back((d["day"], d["session"], {bank[i]["sport"] for i in d["workouts"] if i in bank},
+                                   icu.has_strength_addon(d, bank))
+                                  for d in plan["days"] if d["workouts"] or d["addon"]) if ill else None
     if first:
         out.append(f"{first}: This is your first training day after being ill, so an easy Session or "
                    "a walk would be better.")
@@ -427,8 +441,9 @@ def swap_view(label, row, old, bank, profile, level):
     view = day_view(row, bank, profile, level)
     composed = any(icu.is_exercise(bank[i]) for i in row["workouts"])
     note = label if composed else view["reason"]
-    if old["addon"] and not row["addon"]:
-        note = f"{note}{'' if note.endswith('.') else '.'} Leaves out the Strength Add-on."
+    addon = addon_exercises(old, bank)
+    if addon and not row["addon"]:
+        note = f"{note}{'' if note.endswith('.') else '.'} Leaves out the {addon_kind(addon)} Add-on."
     title = view["title"] + (f" +{row['extend'][1]} min" if row["extend"] else "")
     return dict(title=title, summary=view["summary"], note=note)
 

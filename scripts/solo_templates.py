@@ -13,7 +13,6 @@ import planner
 from solo_week import DAY_NAMES, EQUIPMENT, PATTERNS, listed
 
 LEVELS = tuple(icu.ROUNDS)
-FEWER = {"light": 2, "normal": 1, "push": 0}  # generation rule 1: training days below days_per_week
 SPORTS = ("ride", "run", "swim")
 ACTIVITIES = {"ride": "Riding", "run": "Running", "swim": "Swimming", "strength": "Strength",
               "mobility": "Mobility work", "walk": "Walking"}
@@ -31,10 +30,6 @@ def others(profile):
 
 def fixed_days(profile):
     return (profile.get("availability") or {}).get("fixed") or {}
-
-
-def training_days(profile, level):
-    return int(profile["availability"]["days_per_week"]) - FEWER[level]
 
 
 # ── what the Bank can fill, by Place ─────────────────────────────────────
@@ -168,8 +163,8 @@ def days_text(n):
 
 def week_problems(cells, profile, level):
     name, out = level.capitalize(), []
-    training = [d for d, c in cells.items() if c["kind"] != "Recovery"]
-    want = training_days(profile, level)
+    training = [d for d, c in cells.items() if icu.is_training(c["kind"], c["addon"])]
+    want = icu.training_days(profile, level)
     if len(training) != want:
         out.append(f"{name} has {len(training)} training day{'' if len(training) == 1 else 's'}, and {want} would fit "
                    "the days you can train.")
