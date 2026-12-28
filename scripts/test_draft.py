@@ -739,6 +739,18 @@ class FreeChoice(Drafting):
         self.assertEqual(rest["row"]["addon"], [])
         self.assertIn("a Rest day has none", rest["note"])
 
+    def test_a_hard_ride_with_an_extension_is_among_the_options_and_another_step_says_it_goes(self):
+        plan = self.draft(rider(), "push")
+        self.day(plan, "Tue")["extend"] = ("th-2", 15)
+        hard = self.choices(plan, "Tue", rider())["hard"]
+        now = self.holding(hard, "th-2")
+        self.assertEqual((now["row"]["extend"], now["note"], now["warnings"]), (("th-2", 15), None, []))
+        other = self.holding(hard, "th-3")
+        self.assertEqual((other["row"]["extend"], other["note"]),
+                         (None, "Leaves out the 15 extra easy minutes before the cooldown."))
+        self.day(plan, "Tue")["addon"] = ["bird-dog", "dead-bug"]
+        self.assertEqual(self.holding(self.choices(plan, "Tue", rider())["hard"], "th-3")["row"]["addon"], ["bird-dog", "dead-bug"])
+
     def test_an_add_on_is_left_out_where_its_equipment_is_missing_and_that_is_said(self):
         profile = self.example("profile.md")
         plan = self.draft(profile)

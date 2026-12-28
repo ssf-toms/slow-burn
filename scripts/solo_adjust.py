@@ -238,7 +238,7 @@ def exercise_changes(was, new, bank):
     or None when it's another one: "with Push-up instead of Bench press, without the Add-on"."""
     def whole(d):
         return d["session"], d["place"], d["extend"] or None, [i for i in d["workouts"] if not icu.is_exercise(bank.get(i, {}))]
-    if whole(was) != whole(new) or was["workouts"] and not set(was["workouts"]) & set(new["workouts"]):
+    if whole(was) != whole(new) or was["workouts"] != new["workouts"] and not set(was["workouts"]) & set(new["workouts"]):
         return None
 
     def name(i):
@@ -298,25 +298,32 @@ def week(body, today):
     return Adjustment(body, today).view()
 
 
-def around(a, was):
-    """What planner.swaps and choices need for a day: (the day, the plan, state, records), without
-    a Place the profile has lost or Workouts the Bank has lost."""
+def around(a, was, replacing=False):
+    """What planner's options need for a day: (the day, the plan, state, records). The day is at a
+    Place the profile still has, and when its Session is being replaced, without Workouts the
+    Bank has lost. An edit keeps those: it isn't about them, and `edited` puts the Place back."""
     old = a.at_known_place(was)
     records = [r for r in planner.load_records() if r["start"] < a.record["start"]]
-    old = dict(old, workouts=[i for i in old["workouts"] if i in a.bank], addon=[i for i in old["addon"] if i in a.bank])
+    if replacing:
+        old = dict(old, workouts=[i for i in old["workouts"] if i in a.bank])
     plan = dict(a.plan, days=[old if d["day"] == old["day"] else d for d in a.plan["days"]])
     return old, plan, solo_week.state_before(records, a.profile, a.bank), records
+
+
+def edited(options, was):
+    """Options that change only an Add-on or an Exercise, at the day's own Place, lost or not."""
+    return [dict(o, row=dict(o["row"], place=was["place"])) for o in options]
 
 
 def swaps(body, today):
     """What could replace a day's Session, or one Exercise in it, best fit first, as at the Check-in."""
     a, exercise = Adjustment(body, today), solo_week.exercise_of(body)
     was = a.day(body)
-    old, plan, state, records = around(a, was)
+    old, plan, state, records = around(a, was, replacing=exercise is None)
     options = planner.swaps(plan, old["day"], a.profile, icu.load_bank(), state, records, exercise)
     about = a.bank, a.profile, a.level, a.new_warnings
     if exercise is not None:
-        return dict(options=solo_week.exercise_swaps(options, old, exercise, *about, last_days(records)))
+        return dict(options=solo_week.exercise_swaps(edited(options, was), old, exercise, *about, last_days(records)))
     return dict(options=same_elsewhere(a, was) + solo_week.swap_options(options, old, *about))
 
 
@@ -327,24 +334,26 @@ def last_days(records):
 def addons(body, today):
     """The Add-ons a day could have, as at the Check-in."""
     a = Adjustment(body, today)
-    old, plan, state, records = around(a, a.day(body))
+    was = a.day(body)
+    old, plan, state, records = around(a, was)
     options = planner.addons(plan, old["day"], a.profile, icu.load_bank(), state, records)
-    return dict(options=solo_week.addon_options(options, a.bank, a.level, a.new_warnings))
+    return dict(options=solo_week.addon_options(edited(options, was), a.bank, a.level, a.new_warnings))
 
 
 def exercises(body, today):
     """The Exercises that could join one block of a day, as at the Check-in."""
     a, block = Adjustment(body, today), solo_week.block_of(body)
-    old, plan, state, records = around(a, a.day(body))
+    was = a.day(body)
+    old, plan, state, records = around(a, was)
     options = planner.additions(plan, old["day"], *block, a.profile, icu.load_bank(), state, records)
-    return dict(options=solo_week.exercise_options(options, a.bank, a.new_warnings, last_days(records)))
+    return dict(options=solo_week.exercise_options(edited(options, was), a.bank, a.new_warnings, last_days(records)))
 
 
 def kinds(body, today):
     """Anything the day could hold, by kind, as at the Check-in."""
     a = Adjustment(body, today)
     was = a.day(body)
-    old, plan, state, records = around(a, was)
+    old, plan, state, records = around(a, was, replacing=True)
     found = planner.choices(plan, old["day"], a.profile, icu.load_bank(), state, records)
     return dict(options=solo_week.kind_options(found, was, old, a.bank, a.profile, a.level, a.new_warnings))
 

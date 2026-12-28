@@ -1330,7 +1330,10 @@ class Week:
             workouts.sort(key=lambda w: (planned[w["ladder"]], w["ladder"] != here["rotating"],
                                          names.index(w["ladder"]), int(w["step"])))
             for w, place in self.placed(d, workouts):
-                yield (w["name"], self.quality_row(d, w, place), w["ladder"],
+                row = self.quality_row(d, w, place)
+                if d["extend"] and d["extend"][0] == w["id"]:  # what the day has now
+                    row["extend"] = d["extend"]
+                yield (w["name"], row, w["ladder"],
                        here["steps"].get(w["ladder"]) == int(w["step"]))
         for sport in sports:
             for place in self.places_first(d["place"]):
@@ -1390,6 +1393,13 @@ class Week:
             out[what if what in CHOICES else "other"].append((label, row, None, False))
         out["other"] += ((*o, None, False) for o in self.other_options(d, "Other", "training"))
         return out
+
+    @staticmethod
+    def lost_extension(d, row):
+        """What to say when another hard Session doesn't take over the day's Extension, or None."""
+        if d["extend"] and not row["extend"] and row["session"] == "Quality":
+            return f"Leaves out the {d['extend'][1]} extra easy minutes before the cooldown."
+        return None
 
     def keep_addon(self, row, addon):
         """Give a new row the day's Add-on, if it can have it. Returns why it can't, or None."""
@@ -1533,13 +1543,14 @@ def choices(plan, day, profile, bank, state, records):
     What the day holds now is among them. An option also has:
       group  its Ladder ("vo2max"), "test", or an Endurance Workout's sport; None for the rest
       own    whether it's the athlete's own step on its Ladder. The first one is the one to preselect
-      note   why it leaves out the day's Add-on, or None. Otherwise the row keeps it"""
+      note   what it leaves out of the day and why: its Add-on, which the row otherwise keeps, or
+             the Extension, when it's another hard Session. None when there's nothing to say"""
     week, d, added = open_day(plan, day, profile, bank, state, records)
     week.days[icu.DAYS.index(day)]["addon"] = d["addon"]  # it stays, so it counts as planned
     steps_now = step_warnings([d], state, bank)
 
     def option(label, row, group, own):
-        note = week.keep_addon(row, d["addon"])
+        note = " ".join(filter(None, [week.lost_extension(d, row), week.keep_addon(row, d["addon"])])) or None
         row["reason"] = " ".join(filter(None, row.pop("why")))
         steps = [w for w in step_warnings([row], state, bank) if w not in steps_now]
         return dict(label=label, row=row, warnings=steps + added(row), group=group, own=own, note=note)

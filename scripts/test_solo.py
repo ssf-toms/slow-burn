@@ -607,6 +607,17 @@ class ChooseSomethingElse(Planning):
         now = [o["row"]["workouts"] for k in self.kinds(body, "Tue").values() for o in k["options"] if o["now"]]
         self.assertEqual(now, [["vo2-2"]])
 
+    def test_a_hard_ride_with_an_extension_is_what_the_day_has_now(self):
+        body, _ = self.draft(level="push")
+        row = body["days"][1]
+        ride = row["workouts"][0]
+        body = self.swapped(body, "Tue", {"row": dict(row, extend=[ride, 15])})
+        hard = self.kinds(body, "Tue")["hard"]["options"]
+        now = [o for o in hard if o["now"]]
+        self.assertEqual([(o["row"]["workouts"], o["row"]["extend"], o["note"]) for o in now], [([ride], [ride, 15], "")])
+        other = next(o for o in hard if not o["now"] and o["group"] == now[0]["group"])
+        self.assertIn("Leaves out the 15 extra easy minutes", other["note"])
+
     def test_a_left_out_add_on_is_explained_once(self):
         body, _ = self.draft()  # Wednesday has an Add-on
         got = self.kinds(body, "Wed")

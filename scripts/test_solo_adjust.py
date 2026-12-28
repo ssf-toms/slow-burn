@@ -371,6 +371,53 @@ class EditExercises(Adjusting):
         self.assertRegex(view["changes"][0]["text"], r"^Thursday: .+ becomes Walk, with a strength Add-on$")
         self.assertRegex(self.logged(), r"^- 10-29: run-tempo-2 → rec-walk, with the Add-on ")
 
+    def lose(self, old, new):
+        """Write something in the week's Record that the Bank or the profile doesn't have."""
+        self.last.write_text(re.sub(old, new, self.last.read_text(encoding="utf-8")), encoding="utf-8")
+        self.body, view = self.open()
+        return view
+
+    def errors(self, view, day):
+        return [w["text"] for w in view["warnings"] if w["error"] and day in w["days"]]
+
+    def test_editing_an_add_on_leaves_a_workout_the_bank_has_lost(self):
+        was = self.errors(self.lose("run-tempo-2 ", "retired-one "), "Thu")
+        self.assertEqual(len(was), 1)
+        day, view = self.change(self.ask("addons", "Thu")["options"][0]["row"])
+        self.assertEqual((day["row"]["workouts"], self.errors(view, "Thu")), (["retired-one"], was))
+        for what, more in (("exercises", dict(block="addon-strength")), ("swaps", dict(exercise=day["row"]["addon"][0]))):
+            with self.subTest(what):
+                row = self.ask(what, "Thu", **more)["options"][0]["row"]
+                self.assertNotEqual(row["addon"], day["row"]["addon"])
+                self.assertEqual(row["workouts"], ["retired-one"])
+
+    def test_editing_an_add_on_leaves_its_exercise_the_bank_has_lost(self):
+        self.lose(self.addon[0], "retired-move")
+        for what, more in (("exercises", dict(block="addon-strength")), ("swaps", dict(exercise=self.addon[1]))):
+            with self.subTest(what):
+                self.assertEqual(self.ask(what, "Wed", **more)["options"][0]["row"]["addon"][0], "retired-move")
+
+    def test_another_session_leaves_the_add_on_as_it_is(self):
+        self.lose(self.addon[0], "retired-move")
+        addon = ["retired-move", *self.addon[1:]]
+        easy = next(k for k in self.ask("kinds", "Wed")["options"] if k["id"] == "easy")["options"]
+        self.assertEqual(next(o for o in easy if o["group"] == "Ride")["row"]["addon"], addon)
+        swap = next(o for o in self.ask("swaps", "Wed")["options"] if o["row"]["session"] == "Endurance")
+        self.assertEqual(swap["row"]["addon"], addon)
+
+    def test_editing_an_add_on_leaves_a_place_the_profile_has_lost(self):
+        was = self.errors(self.lose(r"\| Endurance  ( *)\| end-ride-60", r"| Endurance @moon\1| end-ride-60"), "Wed")
+        self.assertEqual(len(was), 1)
+        for what, more in (("exercises", dict(block="addon-strength")), ("swaps", dict(exercise=self.addon[0]))):
+            with self.subTest(what):
+                row = self.ask(what, "Wed", **more)["options"][0]["row"]
+                self.assertEqual(row["place"], "moon")
+                view = self.post("/api/adjust/week", self.put(self.body, row))
+                self.assertEqual(self.errors(view, "Wed"), was)
+        bare = self.by_day(self.open()[1])["Wed"]["edits"]["withoutAddon"]
+        self.body = self.put(self.body, bare)
+        self.assertEqual(self.ask("addons", "Wed")["options"][0]["row"]["place"], "moon")
+
 
 class StrengthWeek(Adjusting):
     """A week of strength and mobility at home, on its Monday."""
@@ -389,6 +436,31 @@ class StrengthWeek(Adjusting):
         self.post("/api/adjust/save", body)
         self.assertEqual(self.plan()[day["day"]]["workouts"], ids[1:])
         self.assertIn(f"\n- {day['date'][5:]}: Mobility, Strength, without {ids[0]}\n", self.last.read_text(encoding="utf-8"))
+
+    def test_a_rest_day_that_becomes_mobility_is_another_session(self):
+        body, view = self.open()
+        day = next(d for d in view["days"] if d["session"] == "Recovery" and d["look"] == "mobility")
+        ids = day["row"]["workouts"]
+        rest = self.put(body, day["rest"])
+        self.post("/api/adjust/save", rest)
+        body, view = self.open()
+        body = self.put(body, day["row"])
+        view = self.post("/api/adjust/week", body)
+        self.assertEqual(view["changes"][0]["text"], f"{day['name']}: Rest becomes Mobility")
+        self.post("/api/adjust/save", body)
+        self.assertIn(f"- {day['date'][5:]}: rest → {', '.join(ids)}\n", self.last.read_text(encoding="utf-8"))
+
+    def test_an_empty_strength_day_that_is_filled_is_another_session(self):
+        body, view = self.open()
+        day = next(d for d in view["days"] if d["session"] == "Strength")
+        ids = day["row"]["workouts"]
+        self.post("/api/adjust/save", self.put(body, dict(day["row"], workouts=[], addon=[])))
+        body, _ = self.open()
+        body = self.put(body, dict(day["row"], addon=[]))
+        view = self.post("/api/adjust/week", body)
+        self.assertEqual(view["changes"][0]["text"], f"{day['name']}: Nothing planned becomes {day['title']}")
+        self.post("/api/adjust/save", body)
+        self.assertIn(f": nothing → {', '.join(ids)}\n", self.last.read_text(encoding="utf-8"))
 
     def test_only_a_strength_add_on_makes_a_walk_day_a_training_day(self):
         body, view = self.open()
