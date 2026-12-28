@@ -183,6 +183,17 @@ class Changing(Adjusting):
         self.assertIn("That makes 6 training days. A Normal week has 5 for you.",
                       said("Fri", workouts=["rec-walk"], addon=strength))
 
+    def test_a_step_above_your_own_warns_while_the_day_can_still_change(self):
+        body, view = self.open()
+        thursday = dict(self.by_day(view)["Thu"]["row"], workouts=["run-tempo-3"])
+        week = self.post("/api/adjust/week", self.put(body, thursday))
+        self.assertRegex(self.texts(week), r"Thursday: Run Tempo 3.* is one step above yours, ")
+        self.assertNotIn("above yours", self.texts(view))
+        self.last.write_text(self.last.read_text(encoding="utf-8").replace("run-tempo-2", "run-tempo-3"), encoding="utf-8")
+        self.assertIn("above yours", self.texts(self.open()[1]))
+        self.today = dt.date(2026, 10, 30)
+        self.assertNotIn("above yours", self.texts(self.open()[1]))
+
     def test_the_first_day_back_with_a_strength_add_on(self):
         body, view = self.open()
         easy = self.moved(self.rested(body, view, "Wed"), "Thu", "Sun")  # Thursday is an easy run now

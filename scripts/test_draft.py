@@ -627,6 +627,146 @@ class Swaps(Drafting):
         self.assertEqual(self.ids(options)[:2], [["ss-2"], ["th-1"]])
 
 
+class FreeChoice(Drafting):
+    """choices: anything the athlete could have on a day, whatever the rules say about it."""
+    def choices(self, plan, day, profile, records=()):
+        state = planner.read_state(list(records), profile, self.bank)
+        return planner.choices(plan, day, profile, self.bank, state, list(records))
+
+    @staticmethod
+    def holding(options, *ids):
+        return next(o for o in options if o["row"]["workouts"] == list(ids))
+
+    def test_a_walk_becomes_vo2max_with_a_warning_for_a_step_above(self):
+        profile = with_cells(rider(), Sun="Recovery: walk")
+        plan = self.draft(profile)
+        before = repr(plan)
+        hard = self.choices(plan, "Sun", profile)["hard"]
+        own, above = self.holding(hard, "vo2-2"), self.holding(hard, "vo2-4")
+        self.assertEqual((own["row"]["session"], own["row"]["day"], own["group"]), ("Quality", "Sun", "vo2max"))
+        self.assertEqual((own["own"], above["own"]), (True, False))
+        self.assertIn("3 Quality Sessions: a Normal week has at most 2", own["warnings"])
+        self.assertFalse(any("above yours" in w for w in own["warnings"]))
+        self.assertIn("Sun: vo2-4 is 2 steps above yours", above["warnings"])
+        self.assertEqual(repr(plan), before)
+
+    def test_hard_has_every_step_of_every_ladder_the_due_one_first_and_a_test_last(self):
+        hard = self.choices(self.draft(rider()), "Tue", rider())["hard"]
+        ids = [o["row"]["workouts"][0] for o in hard]
+        steps = {i for i, w in self.bank.items() if w["kind"] == "quality" and w["sport"] in ("ride", "run")}
+        self.assertEqual(set(ids[:-1]), steps)
+        self.assertEqual(len(ids), len(steps) + 1)
+        self.assertEqual(ids[:4], ["th-1", "th-2", "th-3", "th-4"])  # Threshold's turn
+        self.assertEqual((ids[-1], hard[-1]["group"]), ("ftp-ramp-test", "test"))
+        self.assertEqual({i for i, o in zip(ids, hard) if o["own"]}, {"ss-2", "th-2", "vo2-2"})
+
+    def test_a_ladder_the_week_already_has_is_not_the_one_to_preselect(self):
+        profile = with_cells(rider(), Sun="Recovery: walk")
+        hard = self.choices(self.draft(profile), "Sun", profile)["hard"]
+        self.assertEqual(next(o for o in hard if o["own"])["row"]["workouts"], ["vo2-2"])
+
+    def test_a_sport_that_is_not_primary_has_no_own_step_and_runs_without_a_pace_go_by_feel(self):
+        run = self.holding(self.choices(self.draft(rider()), "Tue", rider())["hard"], "run-th-4")
+        self.assertFalse(run["own"])
+        self.assertEqual([w for w in run["warnings"] if "above" in w], [])
+        self.assertIn("run-th-4 needs threshold_run_pace in the profile", run["warnings"])
+
+    def test_a_quality_day_becomes_strength(self):
+        plan = self.draft(rider())
+        alone, paired = self.choices(plan, "Tue", rider())["strength"]
+        self.assertEqual({self.bank[i]["sport"] for i in alone["row"]["workouts"]}, {"strength"})
+        self.assertEqual((alone["row"]["session"], len(alone["row"]["workouts"]), alone["warnings"]), ("Strength", 6, []))
+        sports = [self.bank[i]["sport"] for i in paired["row"]["workouts"]]
+        self.assertEqual(sports, ["mobility"] * sports.count("mobility") + ["strength"] * 6)
+        self.assertEqual(paired["warnings"], [])
+        self.assertEqual(len(self.choices(plan, "Tue", rider(pairings=[]))["strength"]), 1)
+
+    def test_a_rest_day_becomes_a_ride_and_so_does_an_unavailable_one(self):
+        profile = self.example("profile.md")
+        for unavailable, day in ((), "Mon"), (("Wed",), "Wed"):
+            plan = self.draft(profile, "push", unavailable)
+            self.assertEqual(self.day(plan, day)["workouts"], [])
+            easy = self.choices(plan, day, profile)["easy"]
+            sports = [w["id"] for w in self.bank.values() if w["kind"] == "endurance"]
+            self.assertEqual(sorted(o["row"]["workouts"][0] for o in easy), sorted(sports))
+            ride = self.holding(easy, "end-ride-60")
+            self.assertEqual((ride["row"]["session"], ride["group"], ride["own"]), ("Endurance", "ride", False))
+            if day == "Mon":
+                self.assertIn("no Recovery Day: every week has at least one", ride["warnings"])
+                self.assertIn("7 training days: a Push week has 6 for this profile", ride["warnings"])
+
+    def test_workouts_for_another_level_come_after_those_that_fit_with_a_warning(self):
+        profile = self.example("profile.md")
+        easy = self.choices(self.draft(profile, "light"), "Mon", profile)["easy"]
+        long = self.holding(easy, "swim-steady-2500")
+        self.assertIn("swim-steady-2500 is for normal/push weeks only", long["warnings"])
+        self.assertLess(easy.index(self.holding(easy, "swim-easy-1500")), easy.index(long))
+        self.assertEqual(long["row"]["place"], "gym")  # the only Place with a pool
+
+    def test_an_empty_day_can_hold_anything(self):
+        profile = {**self.example("profile.md"), "places": {"home": ["bodyweight"], "gym": ["hr-strap"]}}
+        plan = self.draft(profile)
+        self.assertTrue(self.day(plan, "Sat")["gap"])
+        options = self.choices(plan, "Sat", profile)
+        self.assertEqual(list(options), ["hard", "easy", "strength", "rest"])
+        self.assertTrue(all(o["row"]["gap"] is None for found in options.values() for o in found))
+
+    def test_an_other_activity_is_recovery_or_training_as_the_profile_counts_it(self):
+        profile = self.example("profile-home.md")
+        options = self.choices(self.draft(profile), "Sun", profile)
+        self.assertEqual({o["row"]["workouts"][0]: o["row"]["session"] for o in options["other"]},
+                         {"other:pilates": "Other", "other:yin-yoga": "Recovery"})
+        self.assertNotIn("hard", options)
+        self.assertNotIn("easy", options)
+
+    def test_an_add_on_stays_unless_the_day_cannot_hold_it(self):
+        plan = self.draft(rider())
+        addon = self.day(plan, "Wed")["addon"]
+        options = self.choices(plan, "Wed", rider())
+        for kind in ("hard", "easy", "strength", "walk"):
+            for o in options[kind]:
+                self.assertEqual((o["row"]["addon"], o["note"]), (addon, None), o["label"])
+        self.assertIn("a strength Add-on after a Quality Session", options["hard"][0]["warnings"])
+        rest = options["rest"][0]
+        self.assertEqual(rest["row"]["addon"], [])
+        self.assertIn("a Rest day has none", rest["note"])
+
+    def test_an_add_on_is_left_out_where_its_equipment_is_missing_and_that_is_said(self):
+        profile = self.example("profile.md")
+        plan = self.draft(profile)
+        plan["days"][2]["addon"] = ["band-row", "band-squat"]
+        swim = self.holding(self.choices(plan, "Wed", profile)["easy"], "swim-easy-1500")
+        self.assertEqual((swim["row"]["place"], swim["row"]["addon"]), ("gym", []))
+        self.assertIn("Equipment", swim["note"])
+
+    def test_every_starter_profile_at_every_level_gets_only_what_it_can_do(self):
+        for name in ("profile.md", "profile-home.md", "profile-gym.md", "profile-riding.md", "profile-walks.md"):
+            profile = self.example(name)
+            profile["avoid"] = ["bear-crawl", "cat-cow"]
+            tiers, places = set(profile["tiers"]) | {"other"}, icu.places(profile)
+            for level in icu.ROUNDS:
+                plan = self.draft(profile, level)
+                before = repr(plan)
+                for i, d in enumerate(plan["days"]):
+                    options = self.choices(plan, d["day"], profile)
+                    self.assertEqual([k for k in planner.CHOICES if k in options], list(options))
+                    self.assertTrue(all(options.values()))
+                    for kind, o in ((k, o) for k, found in options.items() for o in found):
+                        row = o["row"]
+                        workouts = [self.bank[i] for i in icu.row_ids(row) if i in self.bank]
+                        with self.subTest(name=name, level=level, day=d["day"], kind=kind, label=o["label"]):
+                            self.assertLessEqual({w["sport"] for w in workouts}, tiers)
+                            has = places[row["place"] or next(iter(places))]
+                            self.assertTrue(all(set(icu.needed_equipment(w)) <= has for w in workouts))
+                            self.assertFalse(set(icu.row_ids(row)) & set(profile["avoid"]))
+                            self.assertEqual(len(set(icu.row_ids(row))), len(icu.row_ids(row)))
+                            days = plan["days"][:i] + [row] + plan["days"][i + 1:]
+                            fm = {"week": plan["week"], "level": level}
+                            self.assertEqual(icu.check_week(fm, days, planner.Week(profile, self.bank, {}, [], level).bank,
+                                                            profile)[1], [])  # no errors: it can be saved
+                self.assertEqual(repr(plan), before)
+
+
 class Moving(Drafting):
     def move(self, plan, day, to, profile=None):
         moved = planner.move(plan, day, to, profile or rider(), self.bank)

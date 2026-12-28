@@ -218,7 +218,11 @@ class Checkin:
                     days=solo_week.read_rows(self.rows, self.start, self.bank, self.profile))
 
     def view(self, plan):
-        return solo_week.week_view(plan, self.bank, self.updated_profile(), self.away, self.ill)
+        return solo_week.week_view(plan, self.bank, self.updated_profile(), **self.known())
+
+    def known(self):
+        """What solo_week.own_warnings needs to know."""
+        return dict(away=self.away, ill=self.ill, state=self.state())
 
 
 def changed_words(state):
@@ -488,8 +492,9 @@ def day_of(body, plan):
 
 def own_new(c, plan, rows):
     """The page's own warnings that changing these rows would add."""
-    now = solo_week.own_warnings(plan, c.bank, c.away, c.ill)
-    return [w for w in solo_week.own_warnings(solo_week.with_rows(plan, rows), c.bank, c.away, c.ill) if w not in now]
+    known = c.known()
+    now = solo_week.own_warnings(plan, c.bank, **known)
+    return [w for w in solo_week.own_warnings(solo_week.with_rows(plan, rows), c.bank, **known) if w not in now]
 
 
 def swaps(body, today):
@@ -523,8 +528,8 @@ def first_planned(c, plan, old, profile):
     if what(drafted) in map(what, plan["days"]):
         return []
     view = solo_week.day_view(drafted, c.bank, profile, c.level)
-    now = {p["text"] for p in solo_week.problems(plan, c.bank, profile, c.away, c.ill)}
-    then = solo_week.problems(solo_week.with_rows(plan, [drafted]), c.bank, profile, c.away, c.ill)
+    now = {p["text"] for p in solo_week.problems(plan, c.bank, profile, **c.known())}
+    then = solo_week.problems(solo_week.with_rows(plan, [drafted]), c.bank, profile, **c.known())
     return [dict(title=view["title"], summary=view["summary"], note="What Slow Burn first planned.",
                  warnings=[p["text"] for p in then if p["text"] not in now], row=view["row"])]
 
@@ -645,7 +650,7 @@ def reasoning(c, plan, changed):
     out += ["", *(f"- {d['day']}: {d['reason']}" for d in plan["days"] if d["reason"])]
     empty = [d for d in plan["days"] if d["day"] in solo_week.empty_days(plan["days"])]
     out += ["", *(f"Left empty: {d['day']} ({d['gap'] or 'nothing chosen'})." for d in empty)] if empty else []
-    warnings = solo_week.problems(plan, c.bank, c.updated_profile(), c.away, c.ill)
+    warnings = solo_week.problems(plan, c.bank, c.updated_profile(), **c.known())
     out += ["", "Kept with these warnings:", *(f"- {w['text']}" for w in warnings)] if warnings else []
     return "\n".join(out)
 
@@ -682,7 +687,9 @@ def saved_view(name):
     """A saved week, as the page shows a drafted one."""
     profile = planner.load_profile()
     got = planner.open_record(record(dict(week=name)))
-    return dict(solo_week.week_view(got, solo_week.bank_for(profile), profile), version=got["version"])
+    bank = solo_week.bank_for(profile)
+    state = solo_week.steps_before(got["start"], profile, bank)
+    return dict(solo_week.week_view(got, bank, profile, state=state), version=got["version"])
 
 
 def saved(body, today):

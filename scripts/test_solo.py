@@ -846,6 +846,28 @@ class Pushing(Planning):
         self.assertEqual(self.sent, [])
         self.assertIn("pushed", self.post("/api/push", {"week": "2026-W45", "confirmed": True}))
 
+    def test_a_step_above_your_own_warns_in_the_week_at_the_save_and_before_sending(self):
+        body, view = self.draft()
+        tuesday = dict(view["days"][1]["row"], workouts=["vo2-4"])
+        body = self.swapped(body, "Tue", {"row": tuesday})
+        said = "is two steps above yours"
+        self.assertNotIn("above yours", self.texts(view))
+        warning = next(w for w in self.post("/api/week", body)["warnings"] if said in w["text"])
+        self.assertEqual((warning["days"], warning["error"]), (["Tue"], False))
+        self.assertRegex(warning["text"], r"^Tuesday: VO2max 4.* is two steps above yours, ")
+        self.assertIn(said, self.texts(self.post("/api/save", body)))
+        self.assertIn(said, (self.dir / "weeks" / "2026-W45.md").read_text(encoding="utf-8"))
+        self.connect()
+        self.assertIn(said, " ".join(self.post("/api/push", {"week": "2026-W45"})["confirm"]))
+        self.assertEqual(self.sent, [])
+
+    def test_records_that_cannot_say_the_steps_do_not_stop_a_saved_week(self):
+        body, _ = self.draft()
+        self.post("/api/save", body)
+        text = self.last.read_text(encoding="utf-8")
+        self.last.write_text(re.sub(r"- Ladders: ride:.*", "- Ladders: nonsense", text), encoding="utf-8")
+        self.assertEqual(self.post("/api/saved", {"week": "2026-W45"})["warnings"], [])
+
     def test_the_key_never_reaches_the_page(self):
         body, _ = self.draft()
         self.post("/api/save", body)

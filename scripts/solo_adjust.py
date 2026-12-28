@@ -37,6 +37,7 @@ class Adjustment:
             raise planner.RecordChanged(path)
         self.profile = planner.load_profile()
         self.bank = solo_week.bank_for(self.profile)
+        self.steps = solo_week.steps_before(self.record["start"], self.profile, self.bank)
         self.level, self.old = self.record["level"], self.record["days"]
         self.plan = dict(week=self.week, start=self.record["start"], level=self.level, days=self.rows(body.get("days")))
         said = part(body, "ill", list)
@@ -75,15 +76,6 @@ class Adjustment:
         return d
 
     # ── what changed ──
-    def state(self, records):
-        """The state the week was planned from, without a sport whose steps the Records don't show:
-        its hard Sessions aren't offered then."""
-        try:
-            return planner.read_state(records, self.profile, self.bank)
-        except planner.StepsUnclear as e:
-            state = planner.read_state(records, self.profile, self.bank, dict.fromkeys(e.sports, "new"))
-            return {s: here for s, here in state.items() if s not in e.sports}
-
     def changes(self):
         """What's different from the saved plan, in day order, as {day, days, text, log}: `text`
         in plain words, `log` for the Record. Two days that changed places are one change."""
@@ -127,8 +119,9 @@ class Adjustment:
         return self.said_ill | {d["day"] for d in self.plan["days"] if rests(d) and f"{d['date']:%m-%d}" in logged}
 
     def own_warnings(self, plan):
-        """The Adjustment rules the week checks don't cover (docs/planning-rules.md)."""
-        out, ill = [], [icu.DAYS.index(d) for d in self.ill()]
+        """The Adjustment rules the week checks don't cover (docs/planning-rules.md), and a Ladder
+        step above the athlete's own."""
+        out, ill = planner.step_warnings(plan["days"], self.steps, self.bank), [icu.DAYS.index(d) for d in self.ill()]
         if ill:
             back = dict(plan, days=plan["days"][max(ill) + 1:])
             out += [w for w in solo_week.own_warnings(back, self.bank, ill=True)
@@ -254,7 +247,7 @@ def swaps(body, today):
     records = [r for r in planner.load_records() if r["start"] < a.record["start"]]
     old = dict(old, workouts=[i for i in old["workouts"] if i in a.bank], addon=[i for i in old["addon"] if i in a.bank])
     plan = dict(a.plan, days=[old if d["day"] == old["day"] else d for d in a.plan["days"]])
-    options = planner.swaps(plan, old["day"], a.profile, icu.load_bank(), a.state(records), records)
+    options = planner.swaps(plan, old["day"], a.profile, icu.load_bank(), solo_week.state_before(records, a.profile, a.bank), records)
     return dict(options=same_elsewhere(a, was) + solo_week.swap_options(options, old, a.bank, a.profile, a.level, a.new_warnings))
 
 

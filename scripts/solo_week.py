@@ -4,6 +4,7 @@ rows the page sends back. No web code, and no rules of its own: those are in pla
   day_view(d, bank, profile, level)      one day of a Plan, ready to show or print
   week_view(plan, bank, profile, ...)    all seven, and what to think about
   problems(plan, bank, profile, ...)     the week's errors and warnings, each with its days
+  state_before(...), steps_before(...)   the Ladder steps a saved week was planned from
   swap_options(...), move_options(...)   what a day could change to, for the page's lists
   read_rows(rows, start, bank, ...)      the page's rows as planner.py has them, checked
   words(text, bank)                      a sentence from planner.py or icu.py in plain words
@@ -130,6 +131,8 @@ WORDING = [(re.compile(pattern, re.S), say) for pattern, say in (
         f"This is planned at “{place}”, which isn't one of the places in your profile any more."),
     (r"(\d+) training days: a (\w+) week has (\d+) .*", lambda name, n, level, most:
         f"That makes {n} training days. A {level} week has {most} for you."),
+    (r"(\S+) is (\d) steps? above yours", lambda name, i, n:
+        f"{name(i)} is {NUMBERS[int(n)]} step{'' if n == '1' else 's'} above yours, so it may be too hard for now."),
     (r"a strength Add-on after a Quality Session", lambda name:
         "Strength exercises after a hard Session make a hard day harder."),
     (r"an Add-on on a Rest day.*", lambda name: "A Rest day has nothing after it."),
@@ -385,9 +388,29 @@ def problem_days(text):
     return [d for d in icu.DAYS if re.search(rf"\b{d}\b", text)]
 
 
-def own_warnings(plan, bank, away=(), ill=False):
-    """What only the page knows to warn about: a Session on an `away` day, and a first training
-    day that isn't easy when the athlete is just back from being ill (docs/planning-rules.md)."""
+def state_before(records, profile, bank):
+    """The state a saved week was planned from, by the `records` before it, without a sport whose
+    steps they don't show: there's nothing to compare its hard Sessions with."""
+    try:
+        return planner.read_state(records, profile, bank)
+    except planner.StepsUnclear as e:
+        state = planner.read_state(records, profile, bank, dict.fromkeys(e.sports, "new"))
+        return {s: here for s, here in state.items() if s not in e.sports}
+
+
+def steps_before(start, profile, bank):
+    """state_before for the week from `start`, only to warn by: {} when an earlier Record can't be
+    read, because that shouldn't stop a week that's already saved."""
+    try:
+        return state_before([r for r in planner.load_records() if r["start"] < start], profile, bank)
+    except icu.PlanError:
+        return {}
+
+
+def own_warnings(plan, bank, away=(), ill=False, state=None):
+    """What only the page knows to warn about: a Session on an `away` day, a first training day
+    that isn't easy when the athlete is just back from being ill (docs/planning-rules.md), and a
+    Ladder step above the athlete's own in `state`, the one the week is planned from."""
     out = [f"{d['day']}: You said you can't train on {d['day']}, but it has something planned."
            for d in plan["days"] if d["day"] in away and (d["workouts"] or d["addon"])]
     first = planner.hard_day_back((d["day"], d["session"], {bank[i]["sport"] for i in d["workouts"] if i in bank},
@@ -396,14 +419,14 @@ def own_warnings(plan, bank, away=(), ill=False):
     if first:
         out.append(f"{first}: This is your first training day after being ill, so an easy Session or "
                    "a walk would be better.")
-    return out
+    return out + planner.step_warnings(plan["days"], state or {}, bank)
 
 
-def problems(plan, bank, profile, away=(), ill=False):
+def problems(plan, bank, profile, away=(), ill=False, state=None):
     """Everything to say about a week, as {text, days, error}. With an error it can't be saved."""
     fm = dict(week=icu.week_id(plan["start"]), level=plan["level"])
     _events, errors, warnings = icu.check_week(fm, plan["days"], bank, profile)
-    said = [(t, True) for t in errors] + [(t, False) for t in warnings + own_warnings(plan, bank, away, ill)]
+    said = [(t, True) for t in errors] + [(t, False) for t in warnings + own_warnings(plan, bank, away, ill, state)]
     return [dict(text=words(t, bank), days=problem_days(t), error=error) for t, error in dict(said).items()]
 
 
@@ -412,11 +435,11 @@ def empty_days(days):
     return [d["day"] for d in days if d["session"] not in ("Recovery", "") and not d["workouts"]]
 
 
-def week_view(plan, bank, profile, away=(), ill=False):
+def week_view(plan, bank, profile, away=(), ill=False, state=None):
     return dict(week=icu.week_id(plan["start"]), start=str(plan["start"]), dates=dates_text(plan["start"]),
                 level=plan["level"], levelName=plan["level"].capitalize(),
                 days=[day_view(d, bank, profile, plan["level"]) for d in plan["days"]],
-                warnings=problems(plan, bank, profile, away, ill), empty=empty_days(plan["days"]))
+                warnings=problems(plan, bank, profile, away, ill, state), empty=empty_days(plan["days"]))
 
 
 # ── changing it ──────────────────────────────────────────────────────────
@@ -432,7 +455,9 @@ def swap_options(options, old, bank, profile, level, new_warnings, show=None):
     out = []
     for o in options:
         view, row = (show or session)(o)
-        out.append(dict(view, row=row_out(row), warnings=[words(w, bank) for w in o["warnings"] + new_warnings([o["row"]])]))
+        # planner.choices and the page both warn about a step: say it once.
+        warnings = dict.fromkeys(words(w, bank) for w in o["warnings"] + new_warnings([o["row"]]))
+        out.append(dict(view, row=row_out(row), warnings=list(warnings)))
     # A test stays last (picking rule 7).
     return sorted(out, key=lambda o: (o["row"]["session"] == "Test", bool(o["warnings"])))
 

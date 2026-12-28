@@ -17,6 +17,8 @@ and docs/week-records.md. Change a rule there and here in the same commit.
   draft(profile, bank, state, records, level, unavailable, start, after_illness)
                                          a drafted week
   swaps(plan, day, profile, bank, state, records, exercise)    what could replace a Session
+  choices(plan, day, profile, bank, state, records)            anything a day could hold, by kind
+  step_warnings(days, state, bank)       Ladder steps above the athlete's own
   move(plan, day, to, profile, bank)     a Session moved to another day, and what that changes
   open_record(path)                      a Week Record with the version a save needs
   save_checkin(plan, bank, profile, review)
@@ -463,6 +465,9 @@ STRENGTH_SIZE, ADD_ON_SIZE, MOBILITY_SIZE = 6, 3, icu.MOBILITY_BLOCK[0]
 # Picking rule 6, Loaded first: the Equipment that counts as weights, and the patterns it's for.
 WEIGHTS = {"kettlebell", "dumbbells", "barbell", "cable", "machines"}
 LOADED_PATTERNS = ("squat", "hinge", "push", "pull")
+# The kinds a free choice starts with (picking rule 10), in the order they're offered.
+CHOICES = ("hard", "easy", "strength", icu.MOBILITY, "walk", REST, "other")
+TIERS = ("primary", "secondary", "occasional")
 COMPOSED = "composed"  # a Mobility Session made of Exercises, next to the whole Workouts' IDs
 
 
@@ -910,9 +915,9 @@ class Week:
                 out[sport] = longest_of(days)
         return out
 
-    def endurance_ranked(self, day, sport, place, alt=None, long=False):
-        """Picking rules 4 and 5: (the sport's Workouts that keep them, best first; the usable
-        ones that don't)."""
+    def endurance_ranked(self, day, sport, place, alt=None, long=False, workouts=None):
+        """Picking rules 4 and 5: (the sport's Workouts that keep them, best first; the ones that
+        don't), of those usable at `place`, or of `workouts`."""
         planned = {i for d in self.days for i in d["workouts"]}
         last = self.last_week.get(day, {}).get("workouts", [])
         lo, hi = icu.LENGTHS[sport][self.level]
@@ -923,7 +928,7 @@ class Week:
 
         def keeps(w):
             n = icu.workout_length(w)
-            if w["id"] in planned or (n is not None and not lo <= n <= hi):
+            if w["id"] in planned or (n is not None and not lo <= n <= hi) or self.level not in (w.get("levels") or [self.level]):
                 return False
             if self.level == "push" and long and limit:
                 return is_long(w)
@@ -932,7 +937,8 @@ class Week:
 
         def other_sport(w):
             return alt is not None and (self.alternative(w) or {}).get("sport") != alt
-        ranked = sorted(self.least_used(self.usable(place, sport, "endurance")[0]),
+        found = self.usable(place, sport, "endurance")[0] if workouts is None else workouts
+        ranked = sorted(self.least_used(found),
                         key=lambda w: (other_sport(w), w["id"] in last, not (long and is_long(w))))
         return [w for w in ranked if keeps(w)], [w for w in ranked if not keeps(w)]
 
@@ -1130,15 +1136,18 @@ class Week:
             found += [self.bank.get(ladder_steps(self.bank, l).get(step)) for l, step in here["steps"].items()]
         for w in found:
             if w and not self.lacking(w, d["place"]):
-                row = self.replaced(d, "Quality", [w], [w["sport"]], d["place"])
-                row["why"].append(f"{LADDER_NAMES.get(w['ladder'], w['ladder'])}, step {w['step']}.")
-                yield w["name"], row
+                yield w["name"], self.quality_row(d, w, d["place"])
         if self.level == "push" and current and current["delivery"] == "workout" \
                 and not any(o["extend"] for o in self.days):  # picking rule 4, Extension
             for minutes in icu.EXTENSION_MIN:
                 row = self.replaced(d, "Quality", [current], [sport], d["place"], extend=(current["id"], minutes))
                 row["why"].append(f"{minutes} extra easy minutes before the cooldown, for when you're fresh.")
                 yield f"{current['name']} +{minutes}′", row
+
+    def quality_row(self, d, w, place):
+        row = self.replaced(d, "Quality", [w], [w["sport"]], place)
+        row["why"].append(f"{LADDER_NAMES.get(w['ladder'], w['ladder'])}, step {w['step']}.")
+        return row
 
     def test_options(self, d):
         """Picking rule 7: a test takes the place of a Primary sport's first Quality Session,
@@ -1170,14 +1179,17 @@ class Week:
                 if fits or rest:
                     break
         for w, place in keep + out:
-            row = self.replaced(d, "Endurance", [w], [w["sport"]], place, addon=True)
-            lo, hi = icu.LENGTHS[w["sport"]][self.level]
-            offered = self.alternative(w)
-            row["alternative"] = offered["id"] if offered else None
-            n = icu.workout_length(w)
-            row["why"].append(f"An easy {w['sport']}" + (f" in the {self.level.capitalize()} range."
-                                                         if n is None or lo <= n <= hi else "."))
-            yield w["name"], row
+            yield w["name"], self.endurance_row(d, w, place)
+
+    def endurance_row(self, d, w, place):
+        row = self.replaced(d, "Endurance", [w], [w["sport"]], place, addon=True)
+        lo, hi = icu.LENGTHS[w["sport"]][self.level]
+        offered = self.alternative(w)
+        row["alternative"] = offered["id"] if offered else None
+        n = icu.workout_length(w)
+        row["why"].append(f"An easy {w['sport']}" + (f" in the {self.level.capitalize()} range."
+                                                     if n is None or lo <= n <= hi else "."))
+        return row
 
     def mobility_options(self, d):
         """Picking rule 9's three forms: whole Workouts, a composed Session, and both together."""
@@ -1274,6 +1286,112 @@ class Week:
             out += self.other_options(d, "Other", "training")
         return out + list(self.recovery_options(d)), tests
 
+    # ── free choices (picking rule 10) ──
+    def tiered(self):
+        """The activities with a Tier, the Primary ones first."""
+        tiers = self.profile.get("tiers") or {}
+        return sorted(tiers, key=lambda a: TIERS.index(tiers[a]) if tiers[a] in TIERS else len(TIERS))
+
+    def has_equipment(self, w, place):
+        return set(icu.needed_equipment(w)) <= self.equipment(place)
+
+    def placed(self, d, workouts):
+        """(Workout, Place) for each that a Place has the Equipment for, the day's own first. A
+        missing pace or another Level's Workout is only a warning, so those stay in."""
+        for w in workouts:
+            place = next(((p,) for p in self.places_first(d["place"]) if self.has_equipment(w, p)), None)
+            if place:
+                yield w, place[0]
+
+    def any_quality(self, d):
+        """(label, row, group, own) for every step of every Ladder, then the tests. The Ladder that
+        suits the week best comes first in its sport: one it doesn't have yet, whose turn it is."""
+        sports = self.tiered()
+        planned = Counter(self.bank[i]["ladder"] for o in self.days for i in o["workouts"]
+                          if self.bank.get(i, {}).get("kind") == "quality")
+        for sport in sports:
+            here = self.state.get(sport) or dict(steps={}, rotating=None)
+            workouts = [w for w in self.bank.values() if w["kind"] == "quality" and w["sport"] == sport]
+            names = [*LADDERS.get(sport, ()), *(w["ladder"] for w in workouts)]
+            workouts.sort(key=lambda w: (planned[w["ladder"]], w["ladder"] != here["rotating"],
+                                         names.index(w["ladder"]), int(w["step"])))
+            for w, place in self.placed(d, workouts):
+                yield (w["name"], self.quality_row(d, w, place), w["ladder"],
+                       here["steps"].get(w["ladder"]) == int(w["step"]))
+        for sport in sports:
+            for place in self.places_first(d["place"]):
+                tests = list(self.test_options(dict(d, activities=[sport], place=place)))
+                yield from ((label, row, "test", False) for label, row in tests)
+                if tests:
+                    break
+
+    def any_endurance(self, d):
+        """(label, row, sport) for every Endurance Workout, those that keep picking rules 4 and 5 first."""
+        sports = [s for s in self.tiered() if s in icu.LENGTHS]
+        long = self.long_days_of([o for o in self.days if o["session"] == "Endurance" and o["activities"]]
+                                 + [dict(d, activities=[s]) for s in sports])
+        keep, rest = [], []
+        for sport in sports:
+            at = {w["id"]: p for w, p in self.placed(d, [
+                w for w in self.bank.values() if w["kind"] == "endurance" and w["sport"] == sport])}
+            ranked = self.endurance_ranked(d["day"], sport, None, None, long.get(sport) == d["day"],
+                                           [self.bank[i] for i in at])
+            for out, workouts in zip((keep, rest), ranked):
+                out += [(w, at[w["id"]]) for w in workouts]
+        for w, place in keep + rest:
+            yield w["name"], self.endurance_row(d, w, place), w["sport"]
+
+    def any_strength(self, d):
+        """(label, row) for a freshly composed Strength Session, then one after mobility if that's a
+        Pairing: a whole mobility Workout if there is one (picking rule 9)."""
+        if "strength" not in self.tiered():
+            return
+        paired = any(set(p.split("+")) == {icu.MOBILITY, "strength"} for p in self.profile.get("pairings") or [])
+        for place in self.places_first(d["place"]):
+            fresh = next((e for e in (self.compose_strength(place, STRENGTH_SIZE, skip=skip)
+                                      for skip in (icu.row_ids(d), d["addon"], ()))
+                          if len(e) >= icu.STRENGTH_BLOCK[0]), None)
+            if not fresh:
+                continue
+            row = self.replaced(d, "Strength", fresh, ["strength"], place)
+            row["why"].append("Freshly chosen strength Exercises.")
+            yield self.listed("Strength", fresh), row
+            first = next(((label, w) for label, w, at in self.mobility_options(dict(d, place=place)) if at == place),
+                         None) if paired else None
+            if first:
+                row = self.replaced(d, "Strength", first[1] + fresh, [icu.MOBILITY, "strength"], place)
+                row["why"].append("Mobility, then freshly chosen strength Exercises.")
+                yield f"{first[0]}, then {self.listed('strength', fresh)}", row
+            return
+
+    def any_kind(self, d):
+        """{kind: [(label, row, group, own)]} for everything the day could hold, kinds in CHOICES order."""
+        out = {kind: [] for kind in CHOICES}
+        out["hard"] += self.any_quality(d)
+        out["easy"] += ((*o, False) for o in self.any_endurance(d))
+        out["strength"] += ((*o, None, False) for o in self.any_strength(d))
+        # Nothing composed should repeat what the day already has, its Add-on included.
+        for label, row in self.recovery_options(dict(d, workouts=icu.row_ids(d))):
+            what = row["activities"][0]
+            if what != "walk" or what in self.tiered():
+                out[what if what in CHOICES else "other"].append((label, row, None, False))
+        out["other"] += ((*o, None, False) for o in self.other_options(d, "Other", "training"))
+        return out
+
+    def keep_addon(self, row, addon):
+        """Give a new row the day's Add-on, if it can have it. Returns why it can't, or None."""
+        row["addon"] = []
+        if not addon:
+            return None
+        if not row["workouts"]:
+            return "Leaves out the Add-on: a Rest day has none."
+        if set(addon) & set(row["workouts"]):
+            return "Leaves out the Add-on: this Session has some of the same Exercises."
+        if not all(self.has_equipment(self.bank[i], row["place"]) for i in addon if i in self.bank):
+            return "Leaves out the Add-on: this Session's Place doesn't have the Equipment for it."
+        row["addon"] = list(addon)
+        return None
+
     def exercise_options(self, d, exercise):
         """(label, row) for each Exercise that could take `exercise`'s place: its pattern first
         (its area for mobility), then weights before none in a Strength Session, then the least used."""
@@ -1304,25 +1422,33 @@ def row_warnings(d, bank, level, profile):
     return icu.plan_problems(d, bank, level, profile, place)
 
 
-def swaps(plan, day, profile, bank, state, records, exercise=None):
-    """What could replace a day's Session, or one Exercise in it (its ID as `exercise`), best fit
-    first, each as {label, row, warnings}. `row` is the whole new day, to put in plan["days"].
-    `warnings` are the ones it would add to the plan. A test comes last, and only here.
-
-    `plan` is a draft, edited or not, or a Record from read_record. `state` is the one the week
-    was planned from. Of `records`, only the weeks before the plan's count."""
+def open_day(plan, day, profile, bank, state, records):
+    """For swaps and choices: (the Week around a day, the day, added(row)), where `added` gives the
+    warnings that `row` in the day's place would add to the plan. In the Week the day is empty, so
+    what it holds now doesn't count as planned."""
     week = Week(profile, bank, state, [r for r in records if r["start"] < plan["start"]], plan["level"])
     at = icu.DAYS.index(day)
     old = plan["days"][at]
-    d = dict(old, activities=week.activities(old))
-    # The day being swapped is empty, so what it holds now doesn't count as planned.
     week.days = [dict(o, workouts=[], addon=[], extend=None, session="", activities=[]) if o is old
                  else dict(o, activities=week.activities(o)) for o in plan["days"]]
 
     def warnings(row):
         days = plan["days"][:at] + [row] + plan["days"][at + 1:]
         return row_warnings(row, week.bank, week.level, profile) + icu.week_warnings(days, bank, week.level, profile)
-    now, out, seen = warnings(old), [], [(old["session"], icu.row_ids(old), old["extend"])]
+    now = warnings(old)
+    return week, dict(old, activities=week.activities(old)), lambda row: [w for w in warnings(row) if w not in now]
+
+
+def swaps(plan, day, profile, bank, state, records, exercise=None):
+    """What could replace a day's Session, or one Exercise in it (its ID as `exercise`), best fit
+    first, each as {label, row, warnings}. `row` is the whole new day, to put in plan["days"].
+    `warnings` are the ones it would add to the plan. A test comes last, and only here and in
+    `choices`.
+
+    `plan` is a draft, edited or not, or a Record from read_record. `state` is the one the week
+    was planned from. Of `records`, only the weeks before the plan's count."""
+    week, d, added = open_day(plan, day, profile, bank, state, records)
+    seen = [(d["session"], icu.row_ids(d), d["extend"])]
 
     def offer(options):
         for label, row in options:
@@ -1331,11 +1457,45 @@ def swaps(plan, day, profile, bank, state, records, exercise=None):
                 continue
             seen.append(what)
             row["reason"] = " ".join(filter(None, row.pop("why")))
-            yield dict(label=label, row=row, warnings=[w for w in warnings(row) if w not in now])
+            yield dict(label=label, row=row, warnings=added(row))
     if exercise is not None:
         return list(offer(week.exercise_options(d, exercise)))
     options, tests = week.session_options(d)
     return sorted(offer(options), key=lambda o: bool(o["warnings"])) + list(offer(tests))
+
+
+def choices(plan, day, profile, bank, state, records):
+    """Anything a day could hold, for a free choice (picking rule 10): {kind: options}, in the
+    order of CHOICES, without the kinds that have none. The arguments are those of `swaps`, and
+    so are each option's label, row and warnings, with a warning for a step above the athlete's.
+    What the day holds now is among them. An option also has:
+      group  its Ladder ("vo2max"), "test", or an Endurance Workout's sport; None for the rest
+      own    whether it's the athlete's own step on its Ladder. The first one is the one to preselect
+      note   why it leaves out the day's Add-on, or None. Otherwise the row keeps it"""
+    week, d, added = open_day(plan, day, profile, bank, state, records)
+    week.days[icu.DAYS.index(day)]["addon"] = d["addon"]  # it stays, so it counts as planned
+    steps_now = step_warnings([d], state, bank)
+
+    def option(label, row, group, own):
+        note = week.keep_addon(row, d["addon"])
+        row["reason"] = " ".join(filter(None, row.pop("why")))
+        steps = [w for w in step_warnings([row], state, bank) if w not in steps_now]
+        return dict(label=label, row=row, warnings=steps + added(row), group=group, own=own, note=note)
+    return {kind: [option(*o) for o in options] for kind, options in week.any_kind(d).items() if options}
+
+
+def step_warnings(days, state, bank):
+    """A warning for each Quality Workout above the athlete's own step in `state`, which is the one
+    the week was planned from (picking rule 10). icu.week_warnings can't give it: it has no state.
+    A sport whose Ladders aren't tracked has no own step."""
+    out = []
+    for d in days:
+        for w in (bank[i] for i in d["workouts"] if bank.get(i, {}).get("kind") == "quality"):
+            own = state.get(w["sport"], {}).get("steps", {}).get(w["ladder"])
+            above = sum(own < step <= int(w["step"]) for step in ladder_steps(bank, w["ladder"])) if own is not None else 0
+            if above:
+                out.append(f"{d['day']}: {w['id']} is {above} step{'' if above == 1 else 's'} above yours")
+    return out
 
 
 def move(plan, day, to, profile, bank):
