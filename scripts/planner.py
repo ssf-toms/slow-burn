@@ -9,6 +9,7 @@ and docs/week-records.md. Change a rule there and here in the same commit.
                                          the state after the last Record, from its Next block
   read_done(text), done_text(done)       a Done cell as data, and back
   next_state(record, state, bank)        the state after a reviewed week
+  ladder_moves(record, state, bank)      what each Quality attempt in it does to its Ladder
   load_warnings(records, fitness, profile)
   read_profile(text), load_profile()     the profile with its Week Templates and Notes
   load_records()                         every Week Record, oldest first
@@ -259,7 +260,7 @@ def read_state(records, profile, bank, chosen=None):
                 state[sport] = dict(starting_sport(sport, profile, bank), **({"changed": "new"} if records else {}))
             continue
         cycle = rotation_cycle(sport, profile)
-        failed = {l: failed_in_a_row(records, l, step, bank) for l, step in found[sport]["steps"].items()}
+        failed = {l: failed_in_a_row(records, sport, l, profile, bank) for l in found[sport]["steps"]}
         state[sport] = dict(found[sport], cycle=cycle, failed={l: n for l, n in failed.items() if n})
         if found[sport]["rotating"] not in cycle:
             state[sport].update(rotating=cycle[0], changed="rotation")
@@ -285,7 +286,7 @@ def outcome(done):
 
 
 def quality_attempts(record, bank):
-    """(Workout, Done, outcome) for each Quality Workout attempted or missed in a Record."""
+    """(day, Workout, Done, outcome) for each Quality Workout attempted or missed in a Record."""
     for d in record["days"]:
         for wid in d["workouts"]:
             w = bank.get(wid)
@@ -299,7 +300,7 @@ def quality_attempts(record, bank):
                     raise StateError("no Done value")
                 if done["mark"] == "swapped":
                     raise StateError("only an Endurance Session can be swapped for its Alternative")
-                yield w, done, outcome(done)
+                yield d["day"], w, done, outcome(done)
             except StateError as e:
                 raise StateError(f"{record['week']}, {d['day']}: {wid}: {e}") from None
 
@@ -329,31 +330,53 @@ def moved(bank, ladder, step, by):
     return max((s for s in steps if s < step), default=step)
 
 
+def after_attempt(bank, ladder, own, failed, step, result):
+    """Picking rule 2: (the athlete's step, failed attempts in a row on it) after an attempt at
+    `step`, from `own` and `failed` before it. Another step than their own never moves them down."""
+    if step != own:
+        return (moved(bank, ladder, step, 1), 0) if step > own and result == "climb" else (own, failed)
+    if result == "climb":
+        return moved(bank, ladder, own, 1), 0
+    if result == "failed":
+        return (moved(bank, ladder, own, -1), 0) if failed else (own, 1)
+    return own, 0
+
+
+def ladder_moves(record, state, bank):
+    """What each Quality attempt in a week planned from `state` does to its Ladder, in day order,
+    each from where the one before left it: day, workout, done, result (see outcome), own and
+    step, the athlete's step before and after, and failed, the failed attempts in a row after.
+    Missed Sessions and sports whose Ladders aren't tracked are left out."""
+    here, out = {}, []
+    for day, w, done, result in quality_attempts(record, bank):
+        if w["sport"] not in state or result is None:
+            continue
+        sport, ladder, step = state[w["sport"]], w["ladder"], int(w["step"])
+        own, failed = here.get(ladder) or (sport["steps"].get(ladder, step), sport["failed"].get(ladder, 0))
+        here[ladder] = after_attempt(bank, ladder, own, failed, step, result)
+        out.append(dict(day=day, workout=w, done=done, result=result, own=own,
+                        step=here[ladder][0], failed=here[ladder][1]))
+    return out
+
+
 def next_state(record, state, bank):
     """The state after `record`, a reviewed week that was planned from `state`.
 
     A Done value the rules need but can't use is a StateError naming the day."""
     new = {s: dict(here, steps=dict(here["steps"]), failed=dict(here["failed"]))
            for s, here in state.items()}
-    if record["level"] != "light":  # picking rules 1 and 2: a Light week leaves both alone
-        for w, done, result in quality_attempts(record, bank):
-            if w["sport"] not in new or result is None:
-                continue
-            here, ladder, step = new[w["sport"]], w["ladder"], int(w["step"])
-            # Picking rule 2 moves from the step that was done, normally the current one.
-            failed = here["failed"].pop(ladder, 0) if here["steps"].get(ladder) == step else 0
-            here["failed"].pop(ladder, None)
-            if result == "climb":
-                step = moved(bank, ladder, step, 1)
-            elif result == "failed" and failed:
-                step = moved(bank, ladder, step, -1)
-            elif result == "failed":
-                here["failed"][ladder] = 1
-            here["steps"][ladder] = step
-            # Picking rule 1: the rotation moves on only after its Session was done.
-            due, cycle = state[w["sport"]]["rotating"], here["cycle"]
-            if done["mark"] == "done" and ladder == due:
-                here["rotating"] = cycle[(cycle.index(due) + 1) % len(cycle)]
+    for m in ladder_moves(record, state, bank):
+        sport, ladder = m["workout"]["sport"], m["workout"]["ladder"]
+        here = new[sport]
+        here["steps"][ladder] = m["step"]
+        here["failed"].pop(ladder, None)
+        if m["failed"]:
+            here["failed"][ladder] = m["failed"]
+        # Picking rule 1: the rotation moves on only after its Session was done, at the athlete's
+        # step or above.
+        due, cycle = state[sport]["rotating"], here["cycle"]
+        if m["done"]["mark"] == "done" and ladder == due and int(m["workout"]["step"]) >= m["own"]:
+            here["rotating"] = cycle[(cycle.index(due) + 1) % len(cycle)]
     for sport in tested_sports(record, bank) & set(new):  # picking rule 2, after a retest
         here = new[sport]
         here["steps"] = {l: moved(bank, l, s, -1) for l, s in here["steps"].items()}
@@ -361,23 +384,28 @@ def next_state(record, state, bank):
     return new
 
 
-def failed_in_a_row(records, ladder, step, bank):
-    """Failed attempts at the Ladder's current step since the last one that wasn't
-    (picking rule 2). The Next block doesn't hold them, so look back through the Records."""
-    count = 0
-    for r in reversed(records):
-        if r["level"] == "light":
-            continue
+def failed_in_a_row(records, sport, ladder, profile, bank):
+    """Failed attempts in a row at the Ladder's step in the last Next block (picking rule 2). No
+    Next block holds them, so go through the Records again. The steps are the ones each Next
+    block gives: where that isn't what the week's attempts led to, the count starts over."""
+    own, failed = None, 0
+    for r in records:
         try:
-            attempts = [(int(w["step"]), result) for w, _done, result in quality_attempts(r, bank)
-                        if w["ladder"] == ladder and result]
+            wrote = read_next(r, profile, bank).get(sport, {}).get("steps", {}).get(ladder)
+        except StateError:
+            wrote = None
+        own = wrote if own is None else own  # the first one doesn't say where its week started
+        try:
+            for _day, w, _done, result in quality_attempts(r, bank):
+                if w["ladder"] == ladder and result and own is not None:
+                    own, failed = after_attempt(bank, ladder, own, failed, int(w["step"]), result)
+            if sport in tested_sports(r, bank):
+                own, failed = None, 0
         except StateError:  # an old Record that can't be read: count only what's certain
-            return count
-        for at, result in reversed(attempts):
-            if at != step or result != "failed":
-                return count
-            count += 1
-    return count
+            own, failed = None, 0
+        if own != wrote:
+            own, failed = wrote, 0
+    return failed
 
 
 # ── Load Warnings ────────────────────────────────────────────────────────

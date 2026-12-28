@@ -234,10 +234,47 @@ class NextState(Planner):
         s = self.after({"Tue": ("Quality", "vo2-4", "✓ 6"), "Thu": ("Quality", "ss-5", "✓ 5")}, top)
         self.assertEqual(s["ride"]["steps"], {"sweet-spot": 5, "threshold": 4, "vo2max": 4})
 
-    def test_a_light_week_changes_nothing(self):
+    def test_a_step_above_done_well_moves_to_one_past_it(self):
+        for wid, done, step in (("ss-3", "✓ 7", 4), ("ss-4", "✓ 5", 5), ("ss-5", "✓ 7", 5)):  # held at the top
+            with self.subTest(wid):
+                s = self.after({"Thu": ("Quality", wid, done)})["ride"]
+                self.assertEqual((s["steps"]["sweet-spot"], s["failed"]), (step, {}))
+
+    def test_a_step_above_that_was_too_hard_changes_nothing(self):
+        failed = self.after({"Thu": ("Quality", "ss-2", "✓ 9")})
+        for before in (self.read(RIDE_NEXT), failed):
+            for done in ("✓ 8", "✓ 6 (1 cut)", "~", "✓ 10", "✓ 7 (2 cut)", "✗"):
+                with self.subTest(done=done, failed=before["ride"]["failed"]):
+                    self.assertEqual(self.after({"Thu": ("Quality", "ss-4", done)}, before), before)
+
+    def test_a_step_below_changes_nothing_and_does_not_break_a_run_of_failures(self):
+        failed = self.after({"Thu": ("Quality", "ss-2", "✓ 9")})
+        for before in (self.read(RIDE_NEXT), failed):
+            for done in ("✓ 3", "✓ 8", "~", "✓ 10", "✗"):
+                with self.subTest(done=done, failed=before["ride"]["failed"]):
+                    self.assertEqual(self.after({"Thu": ("Quality", "ss-1", done)}, before), before)
+
+    def test_a_light_week_counts_like_any_other(self):
+        self.assertEqual(self.step("✓ 6", level="light"), 3)
+        once = self.after({"Thu": ("Quality", "ss-2", "✓ 9")}, level="light")
+        self.assertEqual(self.step("✓ 9", once, "light"), 1)
+        s = self.after({"Tue": ("Quality", "vo2-2", "✓ 6")}, level="light")
+        self.assertEqual(s["ride"]["rotating"], "threshold")
+
+    def test_the_sweet_spot_a_light_week_is_given_changes_nothing(self):
         before = self.read(RIDE_NEXT)
-        s = self.after({"Tue": ("Quality", "ss-1", "✓ 4")}, before, "light")
-        self.assertEqual(s, before)
+        self.assertEqual(self.after({"Tue": ("Quality", "ss-1", "✓ 4")}, before, "light"), before)
+
+    def test_two_sessions_of_one_ladder_count_in_day_order(self):
+        for first, second, step, failed in (
+                (("ss-2", "✓ 6"), ("ss-3", "✓ 6"), 4, {}),                 # up, then up from there
+                (("ss-2", "✓ 6"), ("ss-2", "✓ 9"), 3, {}),                 # by then it's a step below
+                (("ss-2", "✓ 9"), ("ss-2", "✓ 9"), 1, {}),
+                (("ss-4", "✓ 9"), ("ss-2", "✓ 9"), 2, {"sweet-spot": 1}),
+                (("ss-2", "✓ 9"), ("ss-4", "✓ 6"), 5, {})):
+            with self.subTest(first=first, second=second):
+                s = self.after({"Tue": ("Quality", *first), "Thu": ("Quality", *second)})["ride"]
+                self.assertEqual((s["steps"]["sweet-spot"], s["failed"]), (step, failed))
 
     def test_a_retest_drops_every_ladder_of_its_sport_only(self):
         both = self.read("- Ladders: ride: ss-2 · th-3 · vo2-1 · ride → vo2max · "
@@ -283,6 +320,16 @@ class NextState(Planner):
                 s = self.after({"Tue": ("Quality", "vo2-2", done), "Thu": ("Quality", "ss-2", "✓ 7")})
                 self.assertEqual(s["ride"]["rotating"], "vo2max")
 
+    def test_the_rotation_moves_on_for_the_athletes_step_or_one_above(self):
+        for wid, done, then in (("vo2-1", "✓ 5", "vo2max"), ("vo2-2", "✓ 9", "threshold"), ("vo2-4", "✓ 6", "threshold"),
+                                ("vo2-4", "✓ 10", "threshold"), ("vo2-4", "~", "vo2max"), ("th-4", "✓ 6", "vo2max")):
+            with self.subTest(wid=wid, done=done):
+                self.assertEqual(self.after({"Tue": ("Quality", wid, done)})["ride"]["rotating"], then)
+
+    def test_two_sessions_of_the_rotating_ladder_move_it_on_once(self):
+        s = self.after({"Tue": ("Quality", "vo2-2", "✓ 6"), "Thu": ("Quality", "vo2-3", "✓ 6")})
+        self.assertEqual(s["ride"]["rotating"], "threshold")
+
     def test_a_missing_or_unreadable_answer_is_asked_for(self):
         for done, why in (("", "no Done value"), ("✓", "effort"), ("↔ run", "swapped"), ("ok", "'ok'")):
             with self.subTest(done=done):
@@ -315,9 +362,27 @@ class FailuresFromRecords(Planner):
         self.assertEqual(self.failed(("ss-2", "~ (2 cut)", "normal")), {"sweet-spot": 1})
         self.assertEqual(self.failed(("ss-2", "✓ 7 (2 cut)", "normal"), ("ss-2", "✓ 7 (1 cut)", "normal")), {})
 
-    def test_a_later_attempt_or_another_step_ends_the_row(self):
+    def test_a_later_attempt_ends_the_row(self):
         self.assertEqual(self.failed(("ss-2", "✓ 9", "normal"), ("ss-2", "✓ 8", "normal")), {})
-        self.assertEqual(self.failed(("ss-3", "✓ 9", "normal")), {})
+
+    def test_a_light_week_counts(self):
+        self.assertEqual(self.failed(("ss-2", "✓ 9", "light")), {"sweet-spot": 1})
+        self.assertEqual(self.failed(("ss-2", "✓ 9", "normal"), ("ss-2", "✓ 8", "light")), {})
+
+    def test_other_steps_are_no_failures_and_do_not_end_the_row(self):
+        self.assertEqual(self.failed(("ss-3", "✓ 9", "normal"), ("ss-1", "✓ 9", "normal")), {})
+        self.assertEqual(self.failed(("ss-2", "✓ 9", "normal"), ("ss-1", "✓ 4", "normal"), ("ss-4", "✓ 9", "normal")),
+                         {"sweet-spot": 1})
+
+    def test_failures_from_before_the_ladder_moved_do_not_count(self):
+        def weeks(*rows):
+            return planner.read_state([
+                record(self, {"Thu": ("Quality", wid, done)}, f"- Ladders: ride: ss-{step} · th-3 · vo2-2 · Tue → vo2max",
+                       week=40 + i) for i, (wid, done, step) in enumerate(rows)], RIDER, self.bank)["ride"]["failed"]
+        self.assertEqual(weeks(("ss-2", "✓ 9", 2), ("ss-3", "✓ 6", 4), ("ss-4", "✓ 9", 4), ("ss-4", "✓ 9", 3),
+                               ("ss-3", "✓ 9", 3), ("ss-3", "✓ 9", 2)), {})
+        self.assertEqual(weeks(("ss-2", "✓ 9", 2), ("ss-3", "✗", 1), ("ss-1", "✓ 6", 2)), {})  # eased back in between
+        self.assertEqual(weeks(("ss-3", "✓ 8", 3), ("ss-2", "✓ 9", 2)), {})  # it was below their step then
 
 
 def wellness(days=60, ctl=50.0, atl=55.0, ramp=2.0, before=0):
