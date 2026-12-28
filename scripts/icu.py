@@ -2,7 +2,7 @@
 """intervals.icu client for slow-burn.
 
 Usage:
-  icu.py push-week athlete/weeks/2026-W44.md [--from YYYY-MM-DD] [--dry-run]
+  icu.py push-week athlete/weeks/2026-W44.md [--from YYYY-MM-DD] [--dry-run] [--allow-warnings]
   icu.py check-bank              run the mechanical checks on every Core and Personal Bank file
   icu.py clear-week 2026-W44
   icu.py events  YYYY-MM-DD YYYY-MM-DD
@@ -16,7 +16,8 @@ Week Record format: docs/week-records.md. Workout Bank: bank/README.md, plus the
 athlete's Personal Workouts and Exercises in athlete/bank/ (or $ATHLETE_DIR/bank/).
 push-week checks the plan against the Athlete Profile (docs/athlete-profile.md),
 read from athlete/profile.md, or $ATHLETE_DIR/profile.md when that is set. It refuses
-plan problems, and prints warnings about the week as a whole without stopping. Solo
+plan problems, and prints warnings about the week as a whole without stopping. With
+--allow-warnings, for when the athlete has said yes to them, it refuses only errors. Solo
 planning calls the same steps as functions (check_week, prepare_push, send_push, rides,
 fitness): they return data, raise PlanError or ApiError, and can let plan warnings through.
 Credentials: INTERVALS_ATHLETE_ID in .env; the API key in .intervals-key at the repo
@@ -85,8 +86,8 @@ class PlanProblems(PlanError):
 
 
 class PlanWarning(str):
-    """A plan problem the person may decide to accept in solo planning. Any other problem is
-    an error: the row can't become a calendar entry as written."""
+    """A plan problem the person may decide to accept, in solo or guided planning. Any other
+    problem is an error: the row can't become a calendar entry as written."""
 
 
 class ApiError(Exception):
@@ -890,9 +891,10 @@ def prepare_push(path, from_date=None, allow_warnings=False, today=None):
     """What pushing a Week Record would do, without the network: {week, events, stale, warnings}.
     `stale` are the external IDs to delete. `from_date` leaves earlier days alone.
 
-    PlanProblems if the plan has any. Solo planning passes allow_warnings=True once the person
-    has accepted the warnings, and then only errors are refused; with `today`, not those on a day
-    before it, which nobody can change any more: that day is left out."""
+    PlanProblems if the plan has any. Solo planning and `push-week --allow-warnings` pass
+    allow_warnings=True once the person has accepted the warnings, and then only errors are
+    refused; with `today`, not those on a day before it, which nobody can change any more: that
+    day is left out."""
     fm, days = parse_week(path)
     bank, profile = load_bank(), load_profile()
     if not allow_warnings:
@@ -941,11 +943,21 @@ def fitness(oldest, newest):
 
 
 # ── commands ─────────────────────────────────────────────────────────────
-def cmd_push_week(path, from_date=None, dry_run=False):
+def refusal(problems):
+    """Why push-week refused: the errors, then the warnings --allow-warnings would let through."""
+    warnings = [p for p in problems if isinstance(p, PlanWarning)]
+    errors = [p for p in problems if not isinstance(p, PlanWarning)]
+    groups = (("Plan problems:", errors),
+              ("Plan warnings (fix them, or add --allow-warnings once the athlete has said yes to them):",
+               warnings))
+    return "\n".join("\n  ".join([title, *found]) for title, found in groups if found)
+
+
+def cmd_push_week(path, from_date=None, dry_run=False, allow_warnings=False):
     try:
-        push = prepare_push(path, from_date)
+        push = prepare_push(path, from_date, allow_warnings)
     except PlanProblems as e:
-        sys.exit(f"Plan problems:\n  {e}")
+        sys.exit(refusal(e.problems))
     events, stale = push["events"], push["stale"]
     if push["warnings"]:
         print("Week warnings (they don't stop the push):\n  " + "\n  ".join(push["warnings"]))
@@ -1030,14 +1042,15 @@ def main(argv):
     if len(argv) < 2:
         sys.exit(__doc__)
     cmd, args = argv[1], argv[2:]
-    flags = {a for a in args if a == "--dry-run"}
+    flags = {a for a in args if a in ("--dry-run", "--allow-warnings")}
     from_date = None
     if "--from" in args:
         from_date = args[args.index("--from") + 1]
         args = [a for i, a in enumerate(args) if a != "--from" and (i == 0 or args[i - 1] != "--from")]
     args = [a for a in args if a not in flags]
     commands = {
-        "push-week": lambda path: cmd_push_week(path, from_date, "--dry-run" in flags),
+        "push-week": lambda path: cmd_push_week(path, from_date, "--dry-run" in flags,
+                                                "--allow-warnings" in flags),
         "check-bank": cmd_check_bank,
         "clear-week": cmd_clear_week,
         "events": cmd_events,

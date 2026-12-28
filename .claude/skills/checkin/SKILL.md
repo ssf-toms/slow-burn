@@ -10,7 +10,7 @@ Speak in the terms from `GLOSSARY.md`. Read `athlete/profile.md` first. If it's 
 The profile decides which rules apply. "Ride is tiered" means `tiers` lists `ride`; "ride is Primary" means it's `primary`. The rules live in four places; read all four before step 1:
 
 - `docs/athlete-profile.md`: the profile fields and the template cell syntax
-- `docs/planning-rules.md`: Load Warnings, Adjustment rules, and the conditional parts (generation rule 7)
+- `docs/planning-rules.md`: Load Warnings, Adjustment rules, Off-rule days, and the conditional parts (generation rule 7)
 - `bank/README.md`: picking and climbing rules, and the Workout index. The Workout Bank also holds the athlete's Personal Workouts and Exercises in `athlete/bank/`: list them with `ls -R athlete/bank` and read their frontmatter
 - `docs/week-records.md`: the Week Record format
 
@@ -62,10 +62,11 @@ The client is `scripts/icu.py`. Run it from the repo root as `python3 scripts/ic
 5. Show it as the Plan table, adding each Workout's name and minutes for readability, with each gap marked. For each Strength Session, Add-on and composed Mobility Session, list the chosen Exercises by name with their reps or hold and pattern, and the rounds, so the athlete can swap any they dislike.
 6. Iterate until the user approves.
 
-**Done when** the user has approved a plan where every slot holds a Bank Workout or `other:<id>` from the profile, allowed at this Level, or is a gap the user has decided on; and every rule holds:
+**Done when** the user has approved a plan where every slot holds a Bank Workout or `other:<id>` from the profile, allowed at this Level, or is a gap the user has decided on; and every rule holds, except on an off-rule day the athlete asked for:
 - **Equipment:** every Workout's and Exercise's `equipment` tags are at the day's Place (its ` @<place>`, copied from the template cell into the Session cell, or the default Place), and none is on the profile's `avoid` list;
 - **Pairings:** a row combines Workouts only if the pair is in `pairings`, and nothing is paired with a Quality Session;
-- **Ladders** (if any Primary sport has Ladders): steps match the Next block, and each Quality slot is on the Ladder the pairing rule gives it;
+- **Add-ons:** the ones you plan are strength, on Endurance and Test rows. One the athlete asked for, of either kind, may follow any Session;
+- **Ladders** (if any Primary sport has Ladders): steps match the Next block (a Light week's hard Session is one step below, picking rule 1), and each Quality slot is on the Ladder the pairing rule gives it;
 - no Endurance Workout appears twice in the week;
 - ride lengths are within the Level's range, and an Extension, if any, is on one Quality ride in a Push week (picking rule 4);
 - strength follows picking rule 6 (if tiered): sizes, all six patterns across the week (across two or three weeks when the week's only strength is Add-ons, and leaving out any that `avoid` empties), no Exercise twice in a row, and mostly different Exercises from last week;
@@ -77,8 +78,8 @@ The client is `scripts/icu.py`. Run it from the repo root as `python3 scripts/ic
    - Write `ftp` from the profile if ride is tiered; leave it out otherwise.
    - In Reasoning, name each gap and what the user chose instead.
    - Run `git -C athlete log --oneline -10`. If a commit touching `profile.md` (a "Setup: …" commit) is newer than the last "Check-in" commit, say in Reasoning what changed in the profile.
-2. Run `python3 scripts/icu.py push-week athlete/weeks/<week>.md --dry-run`. Fix any plan problems it reports. Read its week warnings too, and fix each one or tell the user why it stands.
-3. Run `python3 scripts/icu.py push-week athlete/weeks/<week>.md`.
+2. Run `python3 scripts/icu.py push-week athlete/weeks/<week>.md --dry-run`. If it refuses the plan, fix the errors and settle the warnings as "Off-rule days" in `docs/planning-rules.md` says, with `--allow-warnings` only after the athlete's yes. Read its week warnings too, and fix each one or tell the user why it stands.
+3. Run the same command without `--dry-run`.
 4. Confirm with `python3 scripts/icu.py events <Mon> <next Mon>`. Report any push errors.
 5. Commit both Week Records in the `athlete/` repo (`git -C athlete`) as "Check-in <week>: <Level>".
 
