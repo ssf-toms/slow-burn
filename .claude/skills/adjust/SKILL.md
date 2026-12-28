@@ -9,7 +9,7 @@ Speak in the terms from `GLOSSARY.md`. Read `athlete/profile.md` first. If it's 
 
 The profile decides which rules apply (its Tiers, `places`, `pairings` and `alternatives`). Read these two files before step 1:
 
-- `docs/planning-rules.md`: the Adjustment rules, including illness
+- `docs/planning-rules.md`: the Adjustment rules, including illness, and Off-rule days
 - `bank/README.md`: picking rules and the Workout index
 
 The Week Record format is in `docs/week-records.md`.
@@ -36,10 +36,10 @@ The client is `scripts/icu.py`. Run it from the repo root as `python3 scripts/ic
 5. If a dropped Quality Session leaves the week lighter than its Level, say so plainly. The Week Level stays as recorded.
 6. Iterate until the user approves.
 
-**Done when** the user has approved, and the full remaining week passes every Adjustment rule:
+**Done when** the user has approved, and the full remaining week passes every Adjustment rule, except on an off-rule day the athlete chose:
 - no back-to-back Quality Sessions;
 - one Session a day;
-- Add-ons only on Endurance and Test rows;
+- the Add-ons you plan are strength, on Endurance and Test rows. One the athlete chose, of either kind, may follow any Session;
 - every Workout's and Exercise's Equipment is at the day's Place, no Exercise is on the `avoid` list, and every combined row is an allowed pairing;
 - no Quality Session on the first day back from illness.
 
@@ -49,7 +49,7 @@ A same-day swap to the Alternative needs no reshuffle. Log it in Adjustments and
 
 1. Edit the Plan table in place.
 2. Append one dated line per change under Adjustments.
-3. Run `python3 scripts/icu.py push-week athlete/weeks/<week>.md --from <first changed date> --dry-run`. Read its week warnings, and fix each one or tell the user why it stands. Then run it for real.
+3. Run `python3 scripts/icu.py push-week athlete/weeks/<week>.md --from <first changed date> --dry-run`. If it refuses the plan, fix the errors and settle the warnings as "Off-rule days" in `docs/planning-rules.md` says, with `--allow-warnings` only after the athlete's yes. Read its week warnings too, and fix each one or tell the user why it stands. Then run the same command without `--dry-run`.
 4. Confirm with `python3 scripts/icu.py events <first changed date> <Sun>`.
 5. Commit in the `athlete/` repo (`git -C athlete`) as "Adjustment <week>: <short reason>".
 

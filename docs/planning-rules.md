@@ -54,6 +54,17 @@ How the rules were applied:
 - **Tiers:** ride is on at least 2 days at every Level. Mobility is on Monday and at least one Recovery Day. Strength is Monday plus Wednesday's Add-on. Run is an Alternative only, and the walk can replace mobility on at most one Recovery Day a week.
 - **Dose:** Light rides are 50–60′, Normal 60–75′ with Saturday as its one 75′ ride, and Push 60–75′ with at least Saturday at 75′.
 
+## Off-rule days
+
+An off-rule day is one the athlete chose although it goes against these rules, such as a strength Add-on after a Quality Session. The athlete may choose any, solo or guided, but Claude never proposes one.
+
+`push-week` refuses a plan with plan warnings (one row breaks a rule), and lists them. Week warnings (such as Quality Sessions on consecutive days) are printed without stopping it, so they need no flag. In a guided week, take each plan warning by whose choice it was:
+
+- **The athlete's:** they asked for it in this conversation, or it was already in a week they planned solo. Leave the day as it is. List these warnings in plain words and ask whether to push anyway. After a yes, run `push-week` again with `--allow-warnings`. After a no, change the day with them.
+- **Claude's own:** fix the plan. If you can't tell whose it was, ask.
+
+The flag lets every warning through, not only the ones the athlete said yes to, so fix Claude's own first. If a later run lists a new warning, ask again. Real errors, listed under "Plan problems", are refused even with the flag: fix them.
+
 ## Load Warnings
 
 Evaluate the rules at every Check-in, and report each one as triggered, clear or not applicable:

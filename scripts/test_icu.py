@@ -1316,7 +1316,7 @@ class WeekWarnings(unittest.TestCase):
 
 
 class ErrorsAndWarnings(unittest.TestCase):
-    """push-week refuses every plan problem. Solo lets the warnings through, never the errors."""
+    """push-week refuses every plan problem unless the athlete accepted the warnings, as solo does. Errors never pass."""
     def refused(self, rows, level="normal", profile=None, **options):
         athlete_dir(self, profile or example_profile("profile-home.md"))
         with self.assertRaises(icu.PlanProblems) as cm:
@@ -1328,20 +1328,43 @@ class ErrorsAndWarnings(unittest.TestCase):
         self.refused(rows, level, profile)
         return icu.prepare_push(week(self, rows, level), allow_warnings=True)
 
-    def test_missing_equipment_is_refused_by_the_command_and_passes_with_the_flag(self):
-        rows = {"Mon": ("Strength", HOME_STRENGTH.replace("db-goblet-squat", "kb-goblet-squat"))}
-        athlete_dir(self, example_profile("profile-home.md"))
-        with self.assertRaises(SystemExit) as cm:
-            icu.main(["icu.py", "push-week", str(week(self, rows)), "--dry-run"])
-        self.assertEqual(cm.exception.code, "Plan problems:\n  Mon: kb-goblet-squat needs kettlebell (not at home)")
-        plan = self.allowed(rows)
+    def command(self, rows, *flags):
+        """What `push-week --dry-run` prints for these rows, or the text it's refused with."""
+        athlete_dir(self, example_profile())
+        out = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(out):
+                icu.main(["icu.py", "push-week", str(week(self, rows)), "--dry-run", *flags])
+        except SystemExit as e:
+            return f"refused: {e.code}"
+        return out.getvalue()
+
+    OFF_RULE = {"Tue": ("Quality", "th-2", "push-up, dead-bug")}
+    OFF_RULE_WARNING = "Tue: a strength Add-on after a Quality Session"
+
+    def test_the_command_refuses_warnings_and_says_how_to_allow_them(self):
+        self.assertEqual(self.command(self.OFF_RULE),
+                         "refused: Plan warnings (fix them, or add --allow-warnings once the athlete "
+                         f"has said yes to them):\n  {self.OFF_RULE_WARNING}")
+
+    def test_allow_warnings_pushes_them_and_still_lists_them(self):
+        out = self.command(self.OFF_RULE, "--allow-warnings")
+        self.assertIn(self.OFF_RULE_WARNING, out)
+        self.assertIn("Add-on (3 rounds)", out)
+        self.assertIn("dry run: 4 to upsert", out)
+
+    def test_allow_warnings_never_lets_an_error_through(self):
+        rows = {**self.OFF_RULE, "Wed": ("Endurance", "no-such-ride")}
+        error = "Plan problems:\n  Wed: not in Bank: no-such-ride"
+        self.assertEqual(self.command(rows, "--allow-warnings"), f"refused: {error}")
+        refused = self.command(rows)
+        self.assertTrue(refused.startswith(f"refused: {error}\nPlan warnings ("), refused)
+        self.assertIn(self.OFF_RULE_WARNING, refused)
+
+    def test_missing_equipment_passes_with_the_flag(self):
+        plan = self.allowed({"Mon": ("Strength", HOME_STRENGTH.replace("db-goblet-squat", "kb-goblet-squat"))})
         self.assertEqual(plan["warnings"][0], "Mon: kb-goblet-squat needs kettlebell (not at home)")
         self.assertIn("tp-2026-W45-Mon", [e["external_id"] for e in plan["events"]])
-
-    def test_the_command_line_has_no_way_to_allow_warnings(self):
-        with self.assertRaises(SystemExit) as cm:
-            icu.main(["icu.py", "push-week", str(EXAMPLE_WEEK), "--dry-run", "--allow-warnings"])
-        self.assertEqual(cm.exception.code, icu.__doc__)
 
     def test_what_cannot_become_a_calendar_entry_is_refused_in_both(self):
         triathlete = example_profile()
