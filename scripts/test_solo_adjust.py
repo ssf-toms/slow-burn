@@ -360,8 +360,16 @@ class EditExercises(Adjusting):
     def test_a_session_and_its_add_on_changed_together_are_one_line(self):
         option = next(o for o in self.ask("swaps", "Wed")["options"] if o["row"]["workouts"] == ["run-easy-8-10"])
         day, _ = self.change(option["row"])
-        self.change(day["edits"]["withoutAddon"])
+        _, view = self.change(day["edits"]["withoutAddon"])
+        self.assertRegex(view["changes"][0]["text"], r"^Wednesday: .+ becomes Easy run 8–10 km, without the Add-on$")
         self.assertRegex(self.logged(), r"^- 10-28: \S+ → run-easy-8-10, without the Add-on$")
+
+    def test_a_new_session_with_a_new_add_on_says_both_before_it_is_saved(self):
+        walk = next(k for k in self.ask("kinds", "Thu")["options"] if k["id"] == "walk")["options"][0]
+        self.change(walk["row"])
+        _, view = self.change(self.ask("addons", "Thu")["options"][0]["row"])
+        self.assertRegex(view["changes"][0]["text"], r"^Thursday: .+ becomes Walk, with a strength Add-on$")
+        self.assertRegex(self.logged(), r"^- 10-29: run-tempo-2 → rec-walk, with the Add-on ")
 
 
 class StrengthWeek(Adjusting):

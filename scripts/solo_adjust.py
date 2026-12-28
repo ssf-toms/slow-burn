@@ -103,7 +103,8 @@ class Adjustment:
                 out.append(dict(day=day, days=[day], text=f"{DAY_NAMES[day]}: {title(new, self.bank)}, {text}",
                                 log=f"{session_text(new, self.bank)}, {log}"))
                 continue
-            out.append(dict(day=day, days=[day], text=f"{DAY_NAMES[day]}: {title(was, self.bank)} becomes {title(new, self.bank)}",
+            out.append(dict(day=day, days=[day], text=f"{DAY_NAMES[day]}: {title(was, self.bank)} becomes {title(new, self.bank)}"
+                                 + addon_words(was, new, self.bank),
                             log=f"{row_text(was)} → {row_text(new)}{addon_text(was, new)}"
                                 + (f", moved from {origin}" if origin else "")))
         return out
@@ -246,8 +247,7 @@ def exercise_changes(was, new, bank):
     for field in ("workouts", "addon"):
         out, into = ([i for i in a[field] if i not in b[field]] for a, b in ((was, new), (new, was)))
         if field == "addon" and bool(was["addon"]) != bool(new["addon"]):
-            kind = solo_week.addon_kind(solo_week.addon_exercises(new, bank)).lower()
-            text.append(f"with a {kind} Add-on" if new["addon"] else "without the Add-on")
+            text.append(addon_words(was, new, bank).removeprefix(", "))
             log.append(addon_text(was, new).removeprefix(", "))
         elif out or into:
             for said, called in ((text, name), (log, str)):
@@ -264,6 +264,13 @@ def addon_text(was, new):
     if was["addon"] == new["addon"] or rests(new) and not rests(was):
         return ""
     return f", with the Add-on {', '.join(new['addon'])}" if new["addon"] else ", without the Add-on"
+
+
+def addon_words(was, new, bank):
+    """addon_text in plain words."""
+    if not addon_text(was, new) or not new["addon"]:
+        return addon_text(was, new)
+    return f", with a {solo_week.addon_kind(solo_week.addon_exercises(new, bank)).lower()} Add-on"
 
 
 def done_words(text):
