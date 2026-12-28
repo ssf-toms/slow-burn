@@ -94,7 +94,7 @@ Optional parts, in this order:
 - **Pairing:** activities separated by commas, in the order done (`mobility, strength`). The pair must be in `pairings`.
 - **Choice:** ` or ` between options, picked at the Check-in (`Recovery: mobility or walk`).
 - **Alternative:** ` (alt: <activity>)` after an Endurance Session names the sport to offer as the Alternative. Only if `alternatives: on`. Without it, the Check-in picks the Alternative.
-- **Add-on:** ` + Add-on` at the end of an Endurance cell, only if `strength` is tiered.
+- **Add-on:** ` + Add-on` at the end of an Endurance cell, only if `strength` is tiered. It stands for a strength Add-on. This is the template's rule, not a limit on the week: at a Check-in or an Adjustment, the athlete can put a strength or mobility Add-on after any Session ("The same rules hold for every template" in `docs/planning-rules.md`).
 - **Place:** ` @<place>` at the very end, if the day isn't at the default Place (`Strength: strength @gym`, `Endurance: swim @gym`). It names a Place in `places` and applies to the whole cell.
 
 The template doesn't name Workouts or Ladders. The Check-in picks them with the rules in `bank/README.md`, and the Level picks each Workout's Dose. Tests aren't in the template either: if the athlete asks for one, it replaces a Quality slot.
