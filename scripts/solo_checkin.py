@@ -218,7 +218,18 @@ class Checkin:
                     days=solo_week.read_rows(self.rows, self.start, self.bank, self.profile))
 
     def view(self, plan):
-        return solo_week.week_view(plan, self.bank, self.updated_profile(), self.away, self.ill)
+        profile = self.updated_profile()
+        out = solo_week.week_view(plan, self.bank, profile, **self.known())
+        for shown, d in zip(out["days"], plan["days"]):
+            shown["edits"] = solo_week.edits(d, self.bank, profile)
+        return out
+
+    def last_days(self):
+        return self.last["days"] if self.last else []
+
+    def known(self):
+        """What solo_week.own_warnings needs to know."""
+        return dict(away=self.away, ill=self.ill, state=self.state())
 
 
 def changed_words(state):
@@ -381,38 +392,58 @@ def review(body, today):
 
 
 def effort_messages(c):
-    """{day: what a Quality Session's answer does to its Ladder}, from planner's own state."""
+    """{day: what a Quality Session's answer does to its Ladder}, from planner's own moves."""
     try:
-        after, out = planner.next_state(c.counted(), c.before(), c.bank), {}
+        before = c.before()
     except planner.StepsUnclear:  # chosen on the next screen
         return {}
-    for d in c.last["days"]:
-        w, a = c.quality(d), c.done.get(d["day"])
-        if not w or not a or a["mark"] == "missed" or a["mark"] == "done" and not a["effort"]:
+    after, tested = planner.next_state(c.counted(), before, c.bank), c.tested()
+    out = {}
+    for m in planner.ladder_moves(c.counted(), before, c.bank):
+        a = c.done[m["day"]]
+        if a["mark"] == "done" and not a["effort"]:
             continue
-        if w["sport"] not in after:
-            continue
-        name = f"{planner.LADDER_NAMES[w['ladder']]} {w['sport']}"
-        if c.last["level"] == "light":
-            out[d["day"]] = "Noted. A Light week leaves your steps where they are."
-            continue
-        steps = planner.ladder_steps(c.bank, w["ladder"])
-        step, new = int(w["step"]), after[w["sport"]]["steps"][w["ladder"]]
-        size = solo_week.reps(c.bank[steps[new]]) if new in steps else ""
-        result = planner.outcome(a)
-        if new > step:
-            text = f"Manageable. Your next {name} goes one step up, to {size}."
-        elif new < step:
-            text = f"Very hard again, so your next {name} goes one step down, to {size}."
-        elif result == "climb":
-            text = f"Manageable. You're on the top step, so your next {name} is the same."
+        w = m["workout"]
+        if w["sport"] in tested:
+            out[m["day"]] = (f"Noted. Hard {w['sport']}s go one step down after a test, so your next "
+                             f"{ladder_name(w)} is {step_size(c.bank, w, after[w['sport']]['steps'][w['ladder']])}.")
         else:
-            said = {"failed": "Very hard."}.get(result, "Fine." if a["mark"] == "partly" else "Tough, but you did it.")
-            text = f"{said} Your next {name} stays at this step ({size})."
-            if result == "failed" and planner.moved(c.bank, w["ladder"], step, -1) != step:
-                text += " If the next one is this hard too, it drops a step."
-        out[d["day"]] = text
+            out[m["day"]] = move_message(c.bank, m, a)
     return out
+
+
+def ladder_name(w):
+    return f"{planner.LADDER_NAMES[w['ladder']]} {w['sport']}"
+
+
+def step_size(bank, w, step):
+    """A step of the Workout's Ladder in a few words: "3 × 8 min", or "step 2"."""
+    steps = planner.ladder_steps(bank, w["ladder"])
+    return steps.get(step) and solo_week.reps(bank[steps[step]]) or f"step {step}"
+
+
+def move_message(bank, m, answer):
+    """One of planner.ladder_moves in words (picking rule 2)."""
+    w, result, own, new = m["workout"], m["result"], m["own"], m["step"]
+    name, size, step = ladder_name(w), step_size(bank, w, new), int(w["step"])
+    felt = {"climb": "Manageable.", "failed": "Very hard."}.get(
+        result, "Fine." if answer["mark"] == "partly" else "Tough, but you did it.")
+    if step < own:
+        return f"This was easier than your step, so nothing changes. Your next {name} is still {size}."
+    if step > own and new == own:
+        return f"{felt} This was above your step, so nothing changes. Your next {name} is still {size}."
+    if step > own:
+        return f"Manageable, and above your step. Your next {name} goes up to {size}."
+    if new > own:
+        return f"Manageable. Your next {name} goes one step up, to {size}."
+    if new < own:
+        return f"Very hard again, so your next {name} goes one step down, to {size}."
+    if result == "climb":
+        return f"Manageable. You're on the top step, so your next {name} is the same."
+    text = f"{felt} Your next {name} stays at this step ({size})."
+    if m["failed"] and planner.moved(bank, w["ladder"], own, -1) != own:
+        text += " If the next one is this hard too, it drops a step."
+    return text
 
 
 def choices(body, today):
@@ -468,31 +499,47 @@ def day_of(body, plan):
 
 def own_new(c, plan, rows):
     """The page's own warnings that changing these rows would add."""
-    now = solo_week.own_warnings(plan, c.bank, c.away, c.ill)
-    return [w for w in solo_week.own_warnings(solo_week.with_rows(plan, rows), c.bank, c.away, c.ill) if w not in now]
+    known = c.known()
+    now = solo_week.own_warnings(plan, c.bank, **known)
+    return [w for w in solo_week.own_warnings(solo_week.with_rows(plan, rows), c.bank, **known) if w not in now]
 
 
 def swaps(body, today):
     """What could replace a day's Session, or one Exercise in it, best fit first."""
     c = Checkin(body, today)
-    plan, exercise = c.plan(), body.get("exercise")
+    plan, exercise, profile = c.plan(), solo_week.exercise_of(body), c.updated_profile()
     old = day_of(body, plan)
-    if exercise is not None and not isinstance(exercise, str):
-        raise icu.PlanError("The page asked about an Exercise that can't be read. Reload it.")
-    profile = c.updated_profile()
     options = planner.swaps(plan, old["day"], profile, icu.load_bank(), c.state(), c.with_done(), exercise)
-    show = None if exercise is None else lambda o: (exercise_view(c, o["row"], old, exercise), o["row"])
-    out = solo_week.swap_options(options, old, c.bank, profile, c.level, lambda rows: own_new(c, plan, rows), show)
-    return dict(options=out if show else first_planned(c, plan, old, profile) + out)
+    about = c.bank, profile, c.level, lambda rows: own_new(c, plan, rows)
+    if exercise is not None:
+        return dict(options=solo_week.exercise_swaps(options, old, exercise, *about, c.last_days()))
+    return dict(options=first_planned(c, plan, old, profile) + solo_week.swap_options(options, old, *about))
 
 
-def exercise_view(c, row, old, exercise):
-    new = next(i for i in icu.row_ids(row) if i not in icu.row_ids(old))
-    e, was = c.bank[new], c.bank[exercise]
-    last = {i for d in c.last["days"] for i in icu.row_ids(d)} if c.last else set()
-    same = e["pattern"] == was["pattern"] and e.get("area") == was.get("area")
-    return dict(title=e["name"], summary=solo_week.amount(e), same=same,
-                note="You did this last week." if new in last else "")
+def addons(body, today):
+    """The Add-ons a day could have."""
+    c = Checkin(body, today)
+    plan = c.plan()
+    options = planner.addons(plan, day_of(body, plan)["day"], c.updated_profile(), icu.load_bank(), c.state(), c.with_done())
+    return dict(options=solo_week.addon_options(options, c.bank, c.level, lambda rows: own_new(c, plan, rows)))
+
+
+def exercises(body, today):
+    """The Exercises that could join one block of a day."""
+    c = Checkin(body, today)
+    plan, block = c.plan(), solo_week.block_of(body)
+    options = planner.additions(plan, day_of(body, plan)["day"], *block, c.updated_profile(), icu.load_bank(),
+                                c.state(), c.with_done())
+    return dict(options=solo_week.exercise_options(options, c.bank, lambda rows: own_new(c, plan, rows), c.last_days()))
+
+
+def kinds(body, today):
+    """Anything the day could hold, by kind, for "Choose something else"."""
+    c = Checkin(body, today)
+    plan, profile = c.plan(), c.updated_profile()
+    old = day_of(body, plan)
+    found = planner.choices(plan, old["day"], profile, icu.load_bank(), c.state(), c.with_done())
+    return dict(options=solo_week.kind_options(found, old, old, c.bank, profile, c.level, lambda rows: own_new(c, plan, rows)))
 
 
 def first_planned(c, plan, old, profile):
@@ -503,8 +550,8 @@ def first_planned(c, plan, old, profile):
     if what(drafted) in map(what, plan["days"]):
         return []
     view = solo_week.day_view(drafted, c.bank, profile, c.level)
-    now = {p["text"] for p in solo_week.problems(plan, c.bank, profile, c.away, c.ill)}
-    then = solo_week.problems(solo_week.with_rows(plan, [drafted]), c.bank, profile, c.away, c.ill)
+    now = {p["text"] for p in solo_week.problems(plan, c.bank, profile, **c.known())}
+    then = solo_week.problems(solo_week.with_rows(plan, [drafted]), c.bank, profile, **c.known())
     return [dict(title=view["title"], summary=view["summary"], note="What Slow Burn first planned.",
                  warnings=[p["text"] for p in then if p["text"] not in now], row=view["row"])]
 
@@ -577,8 +624,9 @@ def reported_line(c):
 
 
 def ladders_line(c):
-    if c.last["level"] == "light" or not planner.ladder_sports(c.profile):
+    if not planner.ladder_sports(c.profile):
         return None
+    moves = {m["day"]: m for m in planner.ladder_moves(c.counted(), c.before(), c.bank)}
     out = []
     for d in c.last["days"]:
         w, a = c.quality(d), c.done.get(d["day"])
@@ -586,14 +634,21 @@ def ladders_line(c):
             continue
         if not a or a["mark"] == "missed":
             out.append(f"{w['id']} {'missed' if a else 'not reported'}")
-        elif a["mark"] == "done" and not a["effort"]:
-            out.append(f"{w['id']} done, effort not given → repeat")
         else:
-            how = f"at {a['effort']}/10" if a["effort"] else "partly done"
+            how = f"at {a['effort']}/10" if a["effort"] else "partly done" if a["mark"] == "partly" else "done, effort not given"
             cut = f" ({a['cut']} cut)" if a["cut"] else ""
-            result = planner.outcome(a)
-            out.append(f"{w['id']} {how}{cut} → {'repeat, a failed attempt' if result == 'failed' else result}")
+            out.append(f"{w['id']} {how}{cut}" + (f" → {move_words(moves[d['day']])}" if d["day"] in moves else ""))
     return f"Ladders: {' · '.join(out)}" if out else None
+
+
+def move_words(m):
+    """One of planner.ladder_moves as the Review has it."""
+    step = int(m["workout"]["step"])
+    if step != m["own"] and m["step"] == m["own"]:
+        return f"{'above' if step > m['own'] else 'below'} the current step, no change"
+    if m["step"] < m["own"]:
+        return "drop a step, a second failed attempt"
+    return "repeat, a failed attempt" if m["result"] == "failed" else m["result"]
 
 
 def reasoning(c, plan, changed):
@@ -617,7 +672,7 @@ def reasoning(c, plan, changed):
     out += ["", *(f"- {d['day']}: {d['reason']}" for d in plan["days"] if d["reason"])]
     empty = [d for d in plan["days"] if d["day"] in solo_week.empty_days(plan["days"])]
     out += ["", *(f"Left empty: {d['day']} ({d['gap'] or 'nothing chosen'})." for d in empty)] if empty else []
-    warnings = solo_week.problems(plan, c.bank, c.updated_profile(), c.away, c.ill)
+    warnings = solo_week.problems(plan, c.bank, c.updated_profile(), **c.known())
     out += ["", "Kept with these warnings:", *(f"- {w['text']}" for w in warnings)] if warnings else []
     return "\n".join(out)
 
@@ -654,7 +709,9 @@ def saved_view(name):
     """A saved week, as the page shows a drafted one."""
     profile = planner.load_profile()
     got = planner.open_record(record(dict(week=name)))
-    return dict(solo_week.week_view(got, solo_week.bank_for(profile), profile), version=got["version"])
+    bank = solo_week.bank_for(profile)
+    state = solo_week.steps_before(got["start"], profile, bank)
+    return dict(solo_week.week_view(got, bank, profile, state=state), version=got["version"])
 
 
 def saved(body, today):
@@ -683,5 +740,6 @@ def push(body, today):
 
 
 ROUTES = {"/api/start": start, "/api/rides": rides, "/api/review": review, "/api/choices": choices,
-          "/api/draft": draft, "/api/week": week, "/api/swaps": swaps, "/api/moves": moves,
+          "/api/draft": draft, "/api/week": week, "/api/swaps": swaps, "/api/kinds": kinds, "/api/moves": moves,
+          "/api/addons": addons, "/api/exercises": exercises,
           "/api/save": save, "/api/saved": saved, "/api/push": push}

@@ -66,11 +66,32 @@ Slow Burn opens in your browser. If it doesn't, copy the address from the window
 ### Use it
 
 - **The first time (Setup):** choose the ready-made week closest to you, then change what's different: what you like to do, what you have, and the days you can train.
-- **On Sunday or Monday (Check-in):** say how last week went, mark the days you can't train, and choose how hard the week should be. You get a week with a reason for each day. Swap or move anything, save it, then print it or add it to your calendar.
-- **When something comes up (Adjustment):** open the page again and change the days that are left.
+- **On Sunday or Monday (Check-in):** say how last week went, mark the days you can't train, and choose how hard the week should be. You get a week with a reason for each day. Change anything you like, save it, then print it or add it to your calendar.
+- **When something comes up (Adjustment):** open the page again and change the days that are left, just as freely.
 - **If you want intervals.icu:** choose it at the top of the page, which walks you through connecting it.
 
-**Your data** is in the folder `athlete`, inside the Slow Burn folder. Copy it somewhere safe now and then. To get a newer version of Slow Burn, download and unpack it again, and move your `athlete` folder into the new folder. If you use intervals.icu, connect it again there.
+### Make the week your own
+
+The plan is a suggestion. At a Check-in and an Adjustment, you can open any day that's still to come and:
+
+- **Swap it:** the list starts with what fits best. **Choose something else** below it lets you pick any kind of day, such as a VO2max ride instead of a walk.
+- **Move it:** the two days change places.
+- **Add an Add-on:** a few strength or mobility exercises straight after any Session. A rest day can't have one.
+- **Change single exercises:** swap, add or remove them, in an Add-on or a whole Session.
+
+The lists follow your profile: they leave out activities you don't do, exercises you avoid, and anything you don't have the Equipment for. If something you want is missing, change your profile. A walk is always there.
+
+**What the warnings mean.** When a choice goes against the planning rules, you get a warning and can go ahead anyway. The usual ones are:
+
+- **More hard days or training days than the Level has.** The week is harder than the Light, Normal or Push you chose. It stays in your records under that name, and later advice to take a Light week goes by the name.
+- **Hard days in a row, or strength exercises after a hard Session.** There's less rest between the hard parts.
+- **A step above yours.** A harder version of a Session than the one you've worked up to. If you finish it at an effort of 7/10 or below, you climb from there. If it's too hard, you stay on your step.
+
+Only a day marked **Can't be saved** has to be put right first. Before a week with warnings is sent to intervals.icu, the page asks once more.
+
+### Your data
+
+It's in the folder `athlete`, inside the Slow Burn folder. Copy it somewhere safe now and then. To get a newer version of Slow Burn, download and unpack it again, and move your `athlete` folder into the new folder. If you use intervals.icu, connect it again there.
 
 ### If it doesn't start
 

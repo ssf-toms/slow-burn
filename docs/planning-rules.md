@@ -10,9 +10,9 @@ Every Week Plan starts from the Week Template for its Week Level. The templates 
 
 Apply these rules in order:
 
-1. **Training days:** Push has `availability.days_per_week` training days, Normal one fewer, Light two fewer. Every other day is a Recovery Day: a Mobility Session, a walk, rest, or a recovery-type `other` activity. There's always at least one Recovery Day.
+1. **Training days:** Push has `availability.days_per_week` training days, Normal one fewer, Light two fewer. Every other day is a Recovery Day: a Mobility Session, a walk, rest, or a recovery-type `other` activity. There's always at least one Recovery Day. A strength Add-on makes a Recovery Day a training day, and a mobility Add-on doesn't. In a planned week, no Recovery Day at all is a warning, and so are more training days than the Level has.
 2. **Quality slots:** Normal and Push get two Quality Sessions, Light at most one. They go only to Primary sports that have Ladders (`ride` and `run`). With one such sport, it gets both slots. With two, one each, and Light's one slot alternates between them, Light week to Light week. With three, the slots rotate week to week. With none, there are no Quality Sessions and the training days are Endurance, Strength or `Other`.
-3. **Tier counts:** each Primary activity is on at least 2 training days a week, each Secondary on 1–2, and each Occasional on at most 1, or only as an Alternative. A Strength Add-on counts as a strength day. For the Recovery activities (mobility and walk), a Primary or Secondary Tier is met on Recovery Days as well as training days: a Mobility Session on a Recovery Day counts toward its 2 or 1–2 days. If the training days can't hold every Primary at 2 and every Secondary at 1 (as in a short Light week), the Primaries keep their days and a Secondary that doesn't fit becomes a named Alternative. Judgement fills the remaining days, and the athlete approves the result.
+3. **Tier counts:** each Primary activity is on at least 2 training days a week, each Secondary on 1–2, and each Occasional on at most 1, or only as an Alternative. A strength Add-on counts as a strength day. For the Recovery activities (mobility and walk), a Primary or Secondary Tier is met on Recovery Days as well as training days: a Mobility Session on a Recovery Day counts toward its 2 or 1–2 days. If the training days can't hold every Primary at 2 and every Secondary at 1 (as in a short Light week), the Primaries keep their days and a Secondary that doesn't fit becomes a named Alternative. Judgement fills the remaining days, and the athlete approves the result.
 4. **Spacing:** Quality Sessions are never on consecutive days. Strength has no spacing rules of its own.
 5. **Fixed days:** the days in `availability.fixed` are placed first, before any other rule fills the week, each at its `@<place>` if it names one (`Wed: strength @gym` becomes `Strength: strength @gym` on Wednesday at every Level). Then mark ` @<place>` on any other day that needs Equipment only a non-default Place has (a swim at the gym's pool). Days at the default Place carry no mark.
 6. **Dose:** the template sets the Session kind, and the Level sets each Workout's Dose. The Endurance ride length is the first case of this: a range for each Level (50–60′ in Light, 60–75′ in Normal with at most one 75′ ride, 60–75′ in Push with at least one), plus an optional Extension of one Push Quality ride (picking rule 4 in `bank/README.md`).
@@ -24,7 +24,9 @@ Apply these rules in order:
    - The MyWhoosh steps apply only if a Place has `smart-trainer`.
 
 The same rules hold for every template:
-- **One Session a day.** A Strength Add-on is the only thing that can follow it, and only after an Endurance Session or a Test Session's easy spin. It needs `strength` tiered.
+- **One Session a day.** Only an Add-on can follow it: all strength or all mobility, never mixed.
+  - **What the draft, Claude and the templates plan by themselves:** strength Add-ons only, after an Endurance Session or a Test Session's easy spin. It needs `strength` tiered.
+  - **What the athlete may choose:** either kind, after any Session. Strength needs `strength` tiered, and mobility needs `mobility` tiered. A strength Add-on after a Quality Session is a warning, and a mobility one never is. A full rest day (a Recovery row with no Workout) takes no Add-on: that's a warning too.
 - **Pairings:** a Session combines Workouts (such as mobility then strength) only if the pair is in `pairings`. Nothing is ever paired with a Quality Session.
 - **Alternatives:** if `alternatives: on`, every Endurance Session names an Alternative in another tiered sport, so you can swap on the day.
 - **Equipment:** a Workout or Exercise can be planned only if every tag it needs is at the day's Place: its `@<place>`, or the default Place, the first in `places` (the one exception, `smart-trainer` on a structured ride, is in `docs/athlete-profile.md`). A ride is pushed as indoor only if the day's Place has a smart trainer. A slot the Bank can't fill is listed as a gap in the profile's Notes, and closed only by a checked Personal Workout or Exercise (`/add-workout`).
@@ -52,6 +54,17 @@ How the rules were applied:
 - **Tiers:** ride is on at least 2 days at every Level. Mobility is on Monday and at least one Recovery Day. Strength is Monday plus Wednesday's Add-on. Run is an Alternative only, and the walk can replace mobility on at most one Recovery Day a week.
 - **Dose:** Light rides are 50–60′, Normal 60–75′ with Saturday as its one 75′ ride, and Push 60–75′ with at least Saturday at 75′.
 
+## Off-rule days
+
+An off-rule day is one the athlete chose although it goes against these rules, such as a strength Add-on after a Quality Session. The athlete may choose any, solo or guided, but Claude never proposes one.
+
+`push-week` refuses a plan with plan warnings (one row breaks a rule), and lists them. Week warnings (such as Quality Sessions on consecutive days) are printed without stopping it, so they need no flag. In a guided week, take each plan warning by whose choice it was:
+
+- **The athlete's:** they asked for it in this conversation, or it was already in a week they planned solo. Leave the day as it is. List these warnings in plain words and ask whether to push anyway. After a yes, run `push-week` again with `--allow-warnings`. After a no, change the day with them.
+- **Claude's own:** fix the plan. If you can't tell whose it was, ask.
+
+The flag lets every warning through, not only the ones the athlete said yes to, so fix Claude's own first. If a later run lists a new warning, ask again. Real errors, listed under "Plan problems", are refused even with the flag: fix them.
+
 ## Load Warnings
 
 Evaluate the rules at every Check-in, and report each one as triggered, clear or not applicable:
@@ -75,6 +88,6 @@ When a Week Plan changes mid-week:
 - **Endurance Sessions** swap freely: to their Alternative (if `alternatives: on`), or between days.
 - **Recovery Days** stay in the week. They are a Mobility Session, a walk, rest, or a recovery-type `other` activity. When a day is lost and the week has no Recovery Day to spare, an Endurance Session gives way first.
 - **An unavailable day** becomes rest, and counts as one of the week's Recovery Days. Its Session moves onto a template Recovery Day if the week then still has as many Recovery Days as the template, otherwise onto an Endurance day. A Quality Session moves only where the spacing allows. A Session with nowhere to go is dropped. So is an `other` activity on its day in `availability.fixed`, such as a class: it can't move. A Recovery Day in `availability.fixed` stays as it is. An Endurance Session that gives way to a Quality Session takes a Recovery Day the same way, if there's one to spare.
-- **One Session a day** still holds.
+- **One Session a day** still holds, with its Add-on rules.
 - **No Workout to fill a Session:** if a moved or swapped Session has no Workout the profile can fill (missing Equipment, or a gap in the Bank), flag it to the user. Fill it only from the Workout Bank, Core or Personal; a new Personal Workout goes through `/add-workout` first.
-- **Illness:** each sick day becomes a Recovery row with an empty Workout (rest). The first day back is Endurance or a walk, never Quality. A walk on a Recovery Day counts as that first day; mobility and rest don't. If symptoms are above the neck only (a cold) and mild, a walk is fine. This holds at a Check-in too: if last week ended in illness, and the coming week's first day back isn't Endurance or a walk, an Endurance Session changes places with whatever was there, or if none can without putting Quality Sessions on consecutive days, that day becomes a walk. An `other` activity on its day in `availability.fixed`, such as a class, can't move: it's dropped, and the day becomes a walk. In solo, the page asks whether the athlete is just back from being ill.
+- **Illness:** each sick day becomes a Recovery row with an empty Workout (rest). The first day back is Endurance or a walk, never Quality. A walk on a Recovery Day counts as that first day; mobility and rest don't. A strength Add-on makes its day a training day here too, so mobility followed by one is a first day back that isn't easy. Endurance or a walk is still an easy one, whatever its Add-on. If symptoms are above the neck only (a cold) and mild, a walk is fine. This holds at a Check-in too: if last week ended in illness, and the coming week's first day back isn't Endurance or a walk, an Endurance Session changes places with whatever was there, or if none can without putting Quality Sessions on consecutive days, that day becomes a walk. An `other` activity on its day in `availability.fixed`, such as a class, can't move: it's dropped, and the day becomes a walk. In solo, the page asks whether the athlete is just back from being ill.

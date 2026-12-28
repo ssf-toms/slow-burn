@@ -70,6 +70,14 @@ class CalendarFile(test_solo.Page):
         ride = next(e for e in push if e["external_id"] == "tp-2026-W44-Tue")
         self.assertEqual(plain(got["tp-2026-W44-Tue"]["DESCRIPTION"]), ride["description"])
 
+    def test_a_mobility_add_on_has_its_two_rounds(self):
+        text = self.last.read_text(encoding="utf-8")
+        self.last.write_text(text.replace("bear-crawl, glute-bridge-march, band-pull-apart", "cat-cow, couch-stretch"),
+                             encoding="utf-8")
+        e = self.events()["tp-2026-W44-Wed-addon"]
+        self.assertEqual(plain(e["SUMMARY"]), "Add-on (2 rounds)")
+        self.assertTrue(plain(e["DESCRIPTION"]).startswith("2 rounds, moving slowly"))
+
     def test_each_event_takes_the_whole_day_and_does_not_block_it(self):
         e = self.events()["tp-2026-W44-Sat"]
         self.assertEqual((e["DTSTART;VALUE=DATE"], e["DTEND;VALUE=DATE"], e["TRANSP"]),

@@ -2,7 +2,7 @@
 """intervals.icu client for slow-burn.
 
 Usage:
-  icu.py push-week athlete/weeks/2026-W44.md [--from YYYY-MM-DD] [--dry-run]
+  icu.py push-week athlete/weeks/2026-W44.md [--from YYYY-MM-DD] [--dry-run] [--allow-warnings]
   icu.py check-bank              run the mechanical checks on every Core and Personal Bank file
   icu.py clear-week 2026-W44
   icu.py events  YYYY-MM-DD YYYY-MM-DD
@@ -16,7 +16,8 @@ Week Record format: docs/week-records.md. Workout Bank: bank/README.md, plus the
 athlete's Personal Workouts and Exercises in athlete/bank/ (or $ATHLETE_DIR/bank/).
 push-week checks the plan against the Athlete Profile (docs/athlete-profile.md),
 read from athlete/profile.md, or $ATHLETE_DIR/profile.md when that is set. It refuses
-plan problems, and prints warnings about the week as a whole without stopping. Solo
+plan problems, and prints warnings about the week as a whole without stopping. With
+--allow-warnings, for when the athlete has said yes to them, it refuses only errors. Solo
 planning calls the same steps as functions (check_week, prepare_push, send_push, rides,
 fitness): they return data, raise PlanError or ApiError, and can let plan warnings through.
 Credentials: INTERVALS_ATHLETE_ID in .env; the API key in .intervals-key at the repo
@@ -85,8 +86,8 @@ class PlanProblems(PlanError):
 
 
 class PlanWarning(str):
-    """A plan problem the person may decide to accept in solo planning. Any other problem is
-    an error: the row can't become a calendar entry as written."""
+    """A plan problem the person may decide to accept, in solo or guided planning. Any other
+    problem is an error: the row can't become a calendar entry as written."""
 
 
 class ApiError(Exception):
@@ -504,14 +505,23 @@ def grouped(ids, bank):
     return out
 
 
+def all_mobility(exercises):
+    return all(map(is_mobility, exercises))
+
+
+def rounds_of(exercises, level):
+    """A composed block's rounds: strength by the Level, mobility the same at every Level."""
+    return MOBILITY_ROUNDS if all_mobility(exercises) else ROUNDS.get(level, ROUNDS["normal"])
+
+
 def composed_note(exercises, level, title=None):
-    """One composed block as a note Workout (ADR 0004). Strength takes its rounds from the
-    Level; a mobility block is slow rounds, the same at every Level."""
-    if all(is_mobility(e) for e in exercises):
-        rounds, title = MOBILITY_ROUNDS, title or "Mobility"
+    """One composed block as a note Workout (ADR 0004)."""
+    rounds = rounds_of(exercises, level)
+    if all_mobility(exercises):
+        title = title or "Mobility"
         how = "moving slowly from one to the next, breathing into each hold"
     else:
-        rounds, title = ROUNDS.get(level, ROUNDS["normal"]), title or "Strength"
+        title = title or "Strength"
         how = "resting 60–90 s between rounds"
     lines = [f"- {e['name']} × {e.get('reps') or e.get('hold')}: {e['cue']}" for e in exercises]
     return dict(id="+".join(e["id"] for e in exercises), name=f"{title} ({rounds} rounds)",
@@ -527,6 +537,22 @@ def composed(ids, bank, level):
 def addon_not_exercises(d, bank):
     """The Add-on cell's IDs that aren't Exercises: it holds Exercises only."""
     return [i for i in d["addon"] if not is_exercise(bank[i])]
+
+
+def has_strength_addon(d, bank):
+    """Whether a row's Add-on has a strength Exercise. IDs the Bank lacks don't count."""
+    return any(i in bank and is_exercise(bank[i]) and not is_mobility(bank[i]) for i in d["addon"])
+
+
+def is_training(session, strength_addon):
+    """Whether a day is a training day, not a Recovery Day (GLOSSARY.md): its Session isn't
+    Recovery, or a strength Add-on follows it. A mobility Add-on changes nothing."""
+    return session not in ("Recovery", "") or strength_addon
+
+
+def training_day(d, bank):
+    """`is_training` for a Plan row."""
+    return is_training(d["session"], has_strength_addon(d, bank))
 
 
 def pairing_problem(session, workouts, pairings):
@@ -553,8 +579,6 @@ def plan_problems(d, bank, level, profile, place):
     problems = []
     if d["session"] not in SESSION_KINDS:
         problems.append(f"unknown Session '{d['session']}'")
-    if d["addon"] and d["session"] not in ("Endurance", "Test"):
-        problems.append(PlanWarning("Add-on only allowed on Endurance or Test rows"))
     ids = row_ids(d)
     unknown_other = [w for w in ids if w.startswith(OTHER) and w not in bank]
     for w in unknown_other:
@@ -611,9 +635,22 @@ def composition_problems(d, bank):
     elif d["addon"]:
         sized = size_problem("an Add-on", len(d["addon"]), ADD_ON_BLOCK)
         problems += [PlanWarning(sized)] if sized else []
+        problems += addon_problems(d, bank)
     exercise_ids = [i for i in row_ids(d) if is_exercise(bank[i])]
     for i in dict.fromkeys(i for i in exercise_ids if exercise_ids.count(i) > 1):
         problems.append(PlanWarning(f"{i} is in the row twice"))
+    return problems
+
+
+def addon_problems(d, bank):
+    """What an Add-on may follow ("One Session a day", docs/planning-rules.md)."""
+    problems = []
+    if d["session"] == "Quality" and has_strength_addon(d, bank):
+        problems.append(PlanWarning("a strength Add-on after a Quality Session"))
+    if d["session"] == "Recovery" and not d["workouts"]:
+        problems.append(PlanWarning("an Add-on on a full rest day: rest is the whole day"))
+    if len({is_mobility(bank[i]) for i in d["addon"]}) > 1:
+        problems.append(PlanWarning("an Add-on is all strength or all mobility, not both"))
     return problems
 
 
@@ -643,6 +680,7 @@ def extended(workout_text, minutes):
 
 # ── whole-week checks: warnings, never refusals ──────────────────────────
 LADDER_SPORTS = ("ride", "run")  # the sports with Ladders
+FEWER_DAYS = {"light": 2, "normal": 1, "push": 0}  # generation rule 1: below days_per_week
 QUALITY_MAX = {"light": 1, "normal": 2, "push": 2}  # generation rule 2, docs/planning-rules.md
 STRENGTH_PATTERNS = ("squat", "hinge", "push", "pull", "carry", "core")
 # Endurance lengths by Level (picking rule 4, bank/README.md): minutes, but metres for swims.
@@ -661,6 +699,25 @@ def workout_length(w):
     else:
         m = re.fullmatch(r"(\d+)", str(w["duration_min"]))
     return int(m.group(1)) if m else None
+
+
+def training_days(profile, level):
+    """How many training days a week of this Level has (generation rule 1, docs/planning-rules.md),
+    or None if the profile doesn't say."""
+    days = str((profile.get("availability") or {}).get("days_per_week") or "")
+    return int(days) - FEWER_DAYS[level] if re.fullmatch(r"[0-9]+", days) else None
+
+
+def training_day_warnings(days, bank, level, profile):
+    """Generation rule 1: at least one Recovery Day, and no more training days than the Level has."""
+    out, training = [], sum(training_day(d, bank) for d in days)
+    # A day with no Session is an unplanned day in a partial week, which may have been a Recovery Day.
+    if training == len(days):
+        out.append("no Recovery Day: every week has at least one")
+    most = training_days(profile, level)
+    if most is not None and training > most:
+        out.append(f"{training} training days: a {level.capitalize()} week has {most} for this profile")
+    return out
 
 
 def quality_warnings(days, level, profile):
@@ -731,13 +788,8 @@ def strength_warnings(days, bank, profile):
 def week_warnings(days, bank, level, profile):
     """Checks on the whole week, as sentences. They only warn: `push-week` still goes ahead."""
     level = level if level in QUALITY_MAX else "normal"  # as ROUNDS does
-    out = (quality_warnings(days, level, profile) + endurance_warnings(days, bank, level)
-           + strength_warnings(days, bank, profile))
-    # Generation rule 1 (docs/planning-rules.md). A day with no Session is an unplanned day in a
-    # partial week, which may have been one.
-    if all(d["session"] and d["session"] != "Recovery" for d in days):
-        out.append("no Recovery Day: every week has at least one")
-    return out
+    return (quality_warnings(days, level, profile) + endurance_warnings(days, bank, level)
+            + strength_warnings(days, bank, profile) + training_day_warnings(days, bank, level, profile))
 
 
 def build_events(fm, days, bank, profile):
@@ -814,12 +866,17 @@ def build_events(fm, days, bank, profile):
     return events, problems
 
 
+def errors_and_warnings(problems):
+    """What plan_problems or build_events found, as (errors, PlanWarnings)."""
+    return ([p for p in problems if not isinstance(p, PlanWarning)],
+            [p for p in problems if isinstance(p, PlanWarning)])
+
+
 def check_week(fm, days, bank, profile):
     """Every check on a week, as (events, errors, warnings). With errors it can't be saved or
     pushed. The warnings are its plan warnings, then those about the week as a whole."""
     events, problems = build_events(fm, days, bank, profile)
-    errors = [p for p in problems if not isinstance(p, PlanWarning)]
-    warnings = [p for p in problems if isinstance(p, PlanWarning)]
+    errors, warnings = errors_and_warnings(problems)
     return events, errors, warnings + week_warnings(days, bank, fm["level"], profile)
 
 
@@ -839,9 +896,10 @@ def prepare_push(path, from_date=None, allow_warnings=False, today=None):
     """What pushing a Week Record would do, without the network: {week, events, stale, warnings}.
     `stale` are the external IDs to delete. `from_date` leaves earlier days alone.
 
-    PlanProblems if the plan has any. Solo planning passes allow_warnings=True once the person
-    has accepted the warnings, and then only errors are refused; with `today`, not those on a day
-    before it, which nobody can change any more: that day is left out."""
+    PlanProblems if the plan has any. Solo planning and `push-week --allow-warnings` pass
+    allow_warnings=True once the person has accepted the warnings, and then only errors are
+    refused; with `today`, not those on a day before it, which nobody can change any more: that
+    day is left out."""
     fm, days = parse_week(path)
     bank, profile = load_bank(), load_profile()
     if not allow_warnings:
@@ -890,11 +948,20 @@ def fitness(oldest, newest):
 
 
 # ── commands ─────────────────────────────────────────────────────────────
-def cmd_push_week(path, from_date=None, dry_run=False):
+def refusal(problems):
+    """Why push-week refused: the errors, then the warnings --allow-warnings would let through."""
+    errors, warnings = errors_and_warnings(problems)
+    groups = (("Plan problems:", errors),
+              ("Plan warnings (fix them, or add --allow-warnings once the athlete has said yes to them):",
+               warnings))
+    return "\n".join("\n  ".join([title, *found]) for title, found in groups if found)
+
+
+def cmd_push_week(path, from_date=None, dry_run=False, allow_warnings=False):
     try:
-        push = prepare_push(path, from_date)
+        push = prepare_push(path, from_date, allow_warnings)
     except PlanProblems as e:
-        sys.exit(f"Plan problems:\n  {e}")
+        sys.exit(refusal(e.problems))
     events, stale = push["events"], push["stale"]
     if push["warnings"]:
         print("Week warnings (they don't stop the push):\n  " + "\n  ".join(push["warnings"]))
@@ -979,14 +1046,15 @@ def main(argv):
     if len(argv) < 2:
         sys.exit(__doc__)
     cmd, args = argv[1], argv[2:]
-    flags = {a for a in args if a == "--dry-run"}
+    flags = {a for a in args if a in ("--dry-run", "--allow-warnings")}
     from_date = None
     if "--from" in args:
         from_date = args[args.index("--from") + 1]
         args = [a for i, a in enumerate(args) if a != "--from" and (i == 0 or args[i - 1] != "--from")]
     args = [a for a in args if a not in flags]
     commands = {
-        "push-week": lambda path: cmd_push_week(path, from_date, "--dry-run" in flags),
+        "push-week": lambda path: cmd_push_week(path, from_date, "--dry-run" in flags,
+                                                "--allow-warnings" in flags),
         "check-bank": cmd_check_bank,
         "clear-week": cmd_clear_week,
         "events": cmd_events,

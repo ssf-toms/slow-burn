@@ -7,7 +7,7 @@ const TERMS = {
   endurance: ["Endurance", "Easy, steady riding, running or swimming. You can hold a conversation the whole way. It should feel almost too easy."],
   recovery: ["Recovery Days", "Days to let your body catch up: gentle mobility work, a walk, or nothing at all."],
   mobility: ["Mobility work", "Slow, gentle stretches and movements that keep you supple. No sweat needed."],
-  addon: ["Strength Add-on", "A few strength exercises, done straight after an easy Session."],
+  addon: ["Add-on", "A few strength or mobility exercises, done straight after the day's Session."],
   load: ["Load Warning", "A nudge to consider an easier week. It is only advice, and you always decide."],
   level: ["Week Level", "How hard the whole week is meant to be: Light, Normal or Push. It sets how many days you train and how much you do on each."],
   "Sweet Spot": ["Sweet Spot", "Comfortably hard riding. You can still say a short sentence."],

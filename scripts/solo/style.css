@@ -124,6 +124,7 @@ label.block { display: block; font-weight: 700; margin: .6rem 0 .3rem; }
 .exercises { list-style: none; padding: 0; margin: .8rem 0; }
 .exercises > li { border-top: 1px solid var(--line); padding: .7rem 0; }
 .ex { display: flex; justify-content: space-between; gap: .8rem; align-items: start; }
+.exacts { display: flex; gap: 0 1rem; flex: none; }
 .opts { list-style: none; margin: .5rem 0; padding: 0; display: grid; gap: .4rem; }
 .opt { width: 100%; text-align: left; border: 2px solid var(--line); border-radius: .6rem; background: var(--paper); padding: .6rem .9rem; min-height: 48px; }
 .opt:hover { border-color: var(--plum); }
@@ -131,6 +132,10 @@ label.block { display: block; font-weight: 700; margin: .6rem 0 .3rem; }
 .opt .w { background: var(--warn-bg); padding: .2rem .5rem; margin-top: .35rem; font-size: 1rem; }
 .box { background: var(--ash); border-radius: .6rem; padding: .8rem; margin: .6rem 0; }
 .body .box h3 { margin-top: 0; }
+.picker { margin: .4rem 0 .8rem; }
+.picker select { width: 100%; }
+.picker .btn { margin-top: .5rem; }
+.advice { background: var(--warn-bg); border-left: 5px solid var(--saffron); padding: .5rem .8rem; }
 .acts { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: 1rem; }
 
 /* the current week (screens/now.js) */
@@ -173,4 +178,5 @@ dialog .nav { margin: 1.2rem 0 0; }
   .daywarn { margin-left: 1rem; }
   .dayhead { grid-template-columns: 3rem 1fr; }
   .dayhead .open { grid-column: 2; }
+  .ex { flex-direction: column; gap: 0; }
 }

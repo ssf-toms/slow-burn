@@ -45,7 +45,7 @@ _Avoid_: Volume, size, amount
 _Avoid_: Bonus, extra volume
 
 **Exercise**:
-A single strength or mobility movement (a goblet squat, a band row, a hip flexor stretch) with its movement pattern and the Equipment it needs, kept in the Workout Bank. Strength Sessions, Strength Add-ons and Mobility Sessions are composed from Exercises; across a week, strength covers every pattern.
+A single strength or mobility movement (a goblet squat, a band row, a hip flexor stretch) with its movement pattern and the Equipment it needs, kept in the Workout Bank. Strength Sessions, Add-ons and Mobility Sessions are composed from Exercises; across a week, strength covers every pattern.
 _Avoid_: Move, drill, lift
 
 **Workout Bank**:
@@ -75,7 +75,7 @@ _Avoid_: Progression, plan, series
 ### Days and sessions
 
 **Session**:
-The main planned activity for a day. A day has exactly one Session, optionally followed by a Strength Add-on. A Session can combine Workouts (such as mobility then strength) only if the athlete chose that pairing in their Athlete Profile.
+The main planned activity for a day. A day has exactly one Session, optionally followed by an Add-on. A Session can combine Workouts (such as mobility then strength) only if the athlete chose that pairing in their Athlete Profile.
 _Avoid_: Workout (when meaning the scheduled thing), activity, training
 
 **Pairing**:
@@ -98,9 +98,9 @@ _Avoid_: Backup, substitute, option
 A resistance session (bodyweight, bands, weights) that stands as a day's Session, composed fresh for each Week Plan from the Exercises its day's Place allows. It is a training day, never a Recovery Day.
 _Avoid_: Gym, lifting, conditioning
 
-**Strength Add-on**:
-A short (~15 min) block of Exercises done straight after an Endurance Session or a Test Session's easy spin; it never follows a Quality Session.
-_Avoid_: Finisher, extra
+**Add-on**:
+A short (~15 min) block of strength or mobility Exercises done straight after a day's Session, whatever kind it is. A full rest day has none. Slow Burn itself only plans strength Add-ons, after an Endurance Session or a Test Session's easy spin; any other is the athlete's choice. A strength Add-on makes a Recovery Day a training day, and a mobility Add-on doesn't.
+_Avoid_: Finisher, extra, second Session
 
 **Test Session**:
 A day built around a fitness test that resets a Primary sport's targets: the FTP test followed by an easy spin for ride, or a time trial that sets threshold pace for run. It's always the athlete's idea: one is planned only when they ask for it.
@@ -115,7 +115,7 @@ A free-form activity the athlete does regularly outside the Workout Bank (a Pila
 _Avoid_: Custom workout, misc, extra
 
 **Recovery Day**:
-A day whose Session is a Mobility Session, a walk, a recovery-type Other activity, or full rest. Every other day is a training day.
+A day whose Session is a Mobility Session, a walk, a recovery-type Other activity, or full rest, without a strength Add-on. Every other day is a training day.
 _Avoid_: Rest day, off day
 
 ### Planning

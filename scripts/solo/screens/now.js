@@ -11,7 +11,7 @@ import { outputs } from "./done.js";
 
 const edit = changer({
   at: () => S.now,
-  load: (kind, day) => optionsFor(`${kind}s`, day),
+  load: (kind, day, more) => optionsFor(`${kind}s`, day, more),
   put: (rows) => changeNow(rows),
   takeBack: undoNow,
   reveal: (day) => { if (!S.now.view.days.find((d) => d.day === day).open) S.now.earlier = true; },
@@ -29,6 +29,7 @@ export default function now() {
     changed() ? note("", h("p", null, h("b", null, "Your changes aren't saved yet.")), link("Go to Save", () => document.getElementById("discard").parentElement.firstElementChild.focus())) : null,
     burn(view, edit.jump),
     view.lighter ? note("", h("p", null, h("b", null, "A lighter week. "), view.lighter)) : null,
+    view.harder ? note("", h("p", null, h("b", null, "A harder week. "), view.harder)) : null,
     empty.length ? note("", h("p", null, h("b", null, `${listed(empty)} ${empty.length === 1 ? "is" : "are"} empty.`))) : null,
     warningsNote(view),
     earlier.length ? h("details", { open: S.now.earlier, on: { toggle: (e) => { S.now.earlier = e.target.open; } } },
@@ -47,7 +48,7 @@ function checkinNote(view) {
 
 function card(d) {
   return dayCard({ ...d, name: d.today ? `${d.name}, today` : d.name, dateText: d.today ? "Today" : d.dateText }, {
-    open: S.now.open === d.day, toggle: () => edit.toggle(d.day), body: () => (d.open ? [instructions(d), actions(d)] : instructions(d)),
+    open: S.now.open === d.day, toggle: () => edit.toggle(d.day), body: () => (d.open ? [instructions(d, edit.tools(d)), actions(d)] : instructions(d)),
     warnings: S.now.view.warnings.filter((w) => w.days.includes(d.day)), extra: d.askIll ? illQuestion(d) : null,
   });
 }
@@ -67,7 +68,8 @@ function actions(d) {
       nothing ? null : edit.openButton("Move it to another day", "move", d.day),
       edit.openButton(nothing ? `Choose something for ${d.name}` : "Swap it", "swap", d.day),
       d.swapTo ? second(`Do the Alternative: ${d.swapTo.title}`, () => edit.change([d.swapTo.row], `${d.name} is now: ${d.swapTo.title}.`, d.day), { id: `alt-${d.day}` }) : null,
-      d.rest ? second("Make it a rest day", () => edit.change([d.rest], `${d.name} is now a rest day.`, d.day), { id: `rest-${d.day}` }) : null),
+      d.rest ? second("Make it a rest day", () => edit.change([d.rest], `${d.name} is now a rest day.`, d.day), { id: `rest-${d.day}` }) : null,
+      edit.addonButton(d)),
     d.swapTo ? h("p", { class: "quiet" }, "An ", term("alternative"), " is about as much effort, so nothing else has to move.") : null,
     edit.lists(d, nothing, `Keep ${d.title}`),
   ];

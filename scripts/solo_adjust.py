@@ -37,6 +37,7 @@ class Adjustment:
             raise planner.RecordChanged(path)
         self.profile = planner.load_profile()
         self.bank = solo_week.bank_for(self.profile)
+        self.steps = solo_week.steps_before(self.record["start"], self.profile, self.bank)
         self.level, self.old = self.record["level"], self.record["days"]
         self.plan = dict(week=self.week, start=self.record["start"], level=self.level, days=self.rows(body.get("days")))
         said = part(body, "ill", list)
@@ -75,15 +76,6 @@ class Adjustment:
         return d
 
     # ── what changed ──
-    def state(self, records):
-        """The state the week was planned from, without a sport whose steps the Records don't show:
-        its hard Sessions aren't offered then."""
-        try:
-            return planner.read_state(records, self.profile, self.bank)
-        except planner.StepsUnclear as e:
-            state = planner.read_state(records, self.profile, self.bank, dict.fromkeys(e.sports, "new"))
-            return {s: here for s, here in state.items() if s not in e.sports}
-
     def changes(self):
         """What's different from the saved plan, in day order, as {day, days, text, log}: `text`
         in plain words, `log` for the Record. Two days that changed places are one change."""
@@ -105,7 +97,14 @@ class Adjustment:
                 continue
             origin = next((w["day"] for w, _ in pairs if w is not was and w["workouts"] and content(w) == content(new)), None)
             title = solo_week.day_title
-            out.append(dict(day=day, days=[day], text=f"{DAY_NAMES[day]}: {title(was, self.bank)} becomes {title(new, self.bank)}",
+            edited = exercise_changes(was, new, self.bank)
+            if edited:  # the same Session, with other Exercises or another Add-on
+                text, log = edited
+                out.append(dict(day=day, days=[day], text=f"{DAY_NAMES[day]}: {title(new, self.bank)}, {text}",
+                                log=f"{session_text(new, self.bank)}, {log}"))
+                continue
+            out.append(dict(day=day, days=[day], text=f"{DAY_NAMES[day]}: {title(was, self.bank)} becomes {title(new, self.bank)}"
+                                 + addon_words(was, new, self.bank),
                             log=f"{row_text(was)} → {row_text(new)}{addon_text(was, new)}"
                                 + (f", moved from {origin}" if origin else "")))
         return out
@@ -120,15 +119,16 @@ class Adjustment:
 
     # ── what to say about it ──
     def ill(self):
-        """The rest days that were for being ill: said now, or when an earlier change was saved."""
+        """The full rest days that were for being ill: said now, or when an earlier change was saved."""
         text = self.record["path"].read_text(encoding="utf-8")
         at = planner.find_section(text, "Adjustments")
         logged = set(ILL_LINE.findall(text[at[1]:at[2]])) if at else set()
         return self.said_ill | {d["day"] for d in self.plan["days"] if rests(d) and f"{d['date']:%m-%d}" in logged}
 
     def own_warnings(self, plan):
-        """The Adjustment rules the week checks don't cover (docs/planning-rules.md)."""
-        out, ill = [], [icu.DAYS.index(d) for d in self.ill()]
+        """The Adjustment rules the week checks don't cover (docs/planning-rules.md), and a Ladder
+        step above the athlete's own."""
+        out, ill = planner.step_warnings(plan["days"], self.steps, self.bank), [icu.DAYS.index(d) for d in self.ill()]
         if ill:
             back = dict(plan, days=plan["days"][max(ill) + 1:])
             out += [w for w in solo_week.own_warnings(back, self.bank, ill=True)
@@ -148,16 +148,23 @@ class Adjustment:
         now = self.own_warnings(self.plan)
         return [w for w in self.own_warnings(solo_week.with_rows(self.plan, rows)) if w not in now]
 
-    def lighter(self):
-        """A sentence when the changes leave the week lighter than its Level, or None."""
+    def compared(self):
+        """{lighter, harder}: a sentence when the changes leave the week lighter or harder than its
+        Level, or None. A week that's harder in one way and lighter in another is called harder."""
         kinds = [cell["kind"] for cell in planner.template_cells(self.profile, self.level).values()]
         usual = kinds.count("Quality"), len(kinds) - kinds.count("Recovery")
-        old, now = counts(self.old), counts(self.plan["days"])
-        parts = [f"{n} {word}{'' if n == 1 else 's'} instead of {most}" for n, was, most, word in
-                 zip(now, old, usual, ("hard Session", "training day")) if n < was and n < most]
+        old, now = (counts(days, self.bank) for days in (self.old, self.plan["days"]))
         name = self.level.capitalize()
-        return f"This makes it lighter than a usual {name} week: {listed(parts)}. That's fine, and there's no need to " \
-               f"catch up. It stays in your records as a {name} week." if parts else None
+
+        def parts(changed):
+            return listed(f"{n} {word}{'' if n == 1 else 's'} instead of {most or 'none'}" for n, was, most, word in
+                          zip(now, old, usual, ("hard Session", "training day")) if changed(n, was) and changed(n, most))
+        more, less = parts(int.__gt__), parts(int.__lt__)
+        return dict(
+            harder=f"This makes it harder than a usual {name} week: {more}. That's your choice to make. "
+                   f"It stays in your records as a {name} week." if more else None,
+            lighter=f"This makes it lighter than a usual {name} week: {less}. That's fine, and there's no need to "
+                    f"catch up. It stays in your records as a {name} week." if less and not more else None)
 
     def alternative(self, d):
         """The row with a day's Alternative in place of its Session, or None. It may be at
@@ -182,6 +189,8 @@ class Adjustment:
                          rest=solo_week.row_out(rest) if can and not rests(d) else None,
                          swapTo=self.alternative(d) if can else None,
                          askIll=can and rests(d) and not rests(was), ill=d["day"] in ill)
+            if can:
+                shown["edits"] = solo_week.edits(d, self.bank, self.profile)
             if d["done"]:
                 shown["summary"] = ". ".join(filter(None, [shown["summary"], done_words(d["done"])]))
         own = [dict(text=solo_week.words(w, self.bank), days=solo_week.problem_days(w), error=False)
@@ -190,7 +199,7 @@ class Adjustment:
         # A warning about a day that has passed is no use any more, and an error there stops nothing.
         warnings = [w for w in out["warnings"] + own if not w["days"] or can & set(w["days"])]
         return dict(out, version=self.record["version"], warnings=warnings, empty=[d for d in out["empty"] if d in can],
-                    changes=[{k: c[k] for k in ("day", "days", "text")} for c in self.changes()], lighter=self.lighter())
+                    changes=[{k: c[k] for k in ("day", "days", "text")} for c in self.changes()], **self.compared())
 
 
 def rests(d):
@@ -202,9 +211,9 @@ def content(d):
     return {k: v for k, v in planner.plan_row(d).items() if k not in ("day", "date", "done")}
 
 
-def counts(days):
-    """(Quality Sessions, training days)."""
-    training = [d["session"] for d in days if d["workouts"] and d["session"] not in ("Recovery", "")]
+def counts(days, bank):
+    """(Quality Sessions, training days). A day still waiting for a Workout is neither."""
+    training = [d["session"] for d in days if (d["workouts"] or d["addon"]) and icu.training_day(d, bank)]
     return training.count("Quality"), len(training)
 
 
@@ -215,10 +224,53 @@ def row_text(d):
     return planner.plan_cells(d)[3] + (f" @{d['place']}" if d["place"] else "")
 
 
+def session_text(d, bank):
+    """row_text, with what a composed Session is instead of all its Exercises."""
+    whole = [i for i in d["workouts"] if not icu.is_exercise(bank.get(i, {}))]
+    if len(whole) == len(d["workouts"]):
+        return row_text(d)
+    kinds = [("Mobility" if g.mobility else "Strength") for g in solo_week.day_groups(d, bank) if isinstance(g, icu.Block)]
+    return ", ".join(whole + kinds) + (f" @{d['place']}" if d["place"] else "")
+
+
+def exercise_changes(was, new, bank):
+    """How a day differs when it's still the same Session, as (plain words, the same for the log),
+    or None when it's another one: "with Push-up instead of Bench press, without the Add-on"."""
+    def whole(d):
+        return d["session"], d["place"], d["extend"] or None, [i for i in d["workouts"] if not icu.is_exercise(bank.get(i, {}))]
+    if whole(was) != whole(new) or was["workouts"] != new["workouts"] and not set(was["workouts"]) & set(new["workouts"]):
+        return None
+
+    def name(i):
+        return bank[i]["name"] if i in bank else i
+    text, log = [], []
+    for field in ("workouts", "addon"):
+        out, into = ([i for i in a[field] if i not in b[field]] for a, b in ((was, new), (new, was)))
+        if field == "addon" and bool(was["addon"]) != bool(new["addon"]):
+            text.append(addon_words(was, new, bank).removeprefix(", "))
+            log.append(addon_text(was, new).removeprefix(", "))
+        elif out or into:
+            for said, called in ((text, name), (log, str)):
+                said.append(" ".join(filter(None, [
+                    f"with {listed(map(called, into))}" if into else "",
+                    f"{'instead of' if into else 'without'} {listed(map(called, out))}" if out else ""])))
+        elif was[field] != new[field]:
+            text.append("in another order")
+            log.append("in another order")
+    return ", ".join(text), ", ".join(log)
+
+
 def addon_text(was, new):
-    if was["addon"] == new["addon"] or rests(new):
+    if was["addon"] == new["addon"] or rests(new) and not rests(was):
         return ""
     return f", with the Add-on {', '.join(new['addon'])}" if new["addon"] else ", without the Add-on"
+
+
+def addon_words(was, new, bank):
+    """addon_text in plain words."""
+    if not addon_text(was, new) or not new["addon"]:
+        return addon_text(was, new)
+    return f", with a {solo_week.addon_kind(solo_week.addon_exercises(new, bank)).lower()} Add-on"
 
 
 def done_words(text):
@@ -246,16 +298,64 @@ def week(body, today):
     return Adjustment(body, today).view()
 
 
-def swaps(body, today):
-    """What could replace a day's Session, best fit first, as at the Check-in."""
-    a = Adjustment(body, today)
-    was = a.day(body)
+def around(a, was, replacing=False):
+    """What planner's options need for a day: (the day, the plan, state, records). The day is at a
+    Place the profile still has, and when its Session is being replaced, without Workouts the
+    Bank has lost. An edit keeps those: it isn't about them, and `edited` puts the Place back."""
     old = a.at_known_place(was)
     records = [r for r in planner.load_records() if r["start"] < a.record["start"]]
-    old = dict(old, workouts=[i for i in old["workouts"] if i in a.bank], addon=[i for i in old["addon"] if i in a.bank])
+    if replacing:
+        old = dict(old, workouts=[i for i in old["workouts"] if i in a.bank])
     plan = dict(a.plan, days=[old if d["day"] == old["day"] else d for d in a.plan["days"]])
-    options = planner.swaps(plan, old["day"], a.profile, icu.load_bank(), a.state(records), records)
-    return dict(options=same_elsewhere(a, was) + solo_week.swap_options(options, old, a.bank, a.profile, a.level, a.new_warnings))
+    return old, plan, solo_week.state_before(records, a.profile, a.bank), records
+
+
+def edited(options, was):
+    """Options that change only an Add-on or an Exercise, at the day's own Place, lost or not."""
+    return [dict(o, row=dict(o["row"], place=was["place"])) for o in options]
+
+
+def swaps(body, today):
+    """What could replace a day's Session, or one Exercise in it, best fit first, as at the Check-in."""
+    a, exercise = Adjustment(body, today), solo_week.exercise_of(body)
+    was = a.day(body)
+    old, plan, state, records = around(a, was, replacing=exercise is None)
+    options = planner.swaps(plan, old["day"], a.profile, icu.load_bank(), state, records, exercise)
+    about = a.bank, a.profile, a.level, a.new_warnings
+    if exercise is not None:
+        return dict(options=solo_week.exercise_swaps(edited(options, was), old, exercise, *about, last_days(records)))
+    return dict(options=same_elsewhere(a, was) + solo_week.swap_options(options, old, *about))
+
+
+def last_days(records):
+    return records[-1]["days"] if records else []
+
+
+def addons(body, today):
+    """The Add-ons a day could have, as at the Check-in."""
+    a = Adjustment(body, today)
+    was = a.day(body)
+    old, plan, state, records = around(a, was)
+    options = planner.addons(plan, old["day"], a.profile, icu.load_bank(), state, records)
+    return dict(options=solo_week.addon_options(edited(options, was), a.bank, a.level, a.new_warnings))
+
+
+def exercises(body, today):
+    """The Exercises that could join one block of a day, as at the Check-in."""
+    a, block = Adjustment(body, today), solo_week.block_of(body)
+    was = a.day(body)
+    old, plan, state, records = around(a, was)
+    options = planner.additions(plan, old["day"], *block, a.profile, icu.load_bank(), state, records)
+    return dict(options=solo_week.exercise_options(edited(options, was), a.bank, a.new_warnings, last_days(records)))
+
+
+def kinds(body, today):
+    """Anything the day could hold, by kind, as at the Check-in."""
+    a = Adjustment(body, today)
+    was = a.day(body)
+    old, plan, state, records = around(a, was, replacing=True)
+    found = planner.choices(plan, old["day"], a.profile, icu.load_bank(), state, records)
+    return dict(options=solo_week.kind_options(found, was, old, a.bank, a.profile, a.level, a.new_warnings))
 
 
 def same_elsewhere(a, d):
@@ -302,4 +402,5 @@ def save(body, today):
 
 
 ROUTES = {"/api/adjust/open": open_week, "/api/adjust/week": week, "/api/adjust/swaps": swaps,
-          "/api/adjust/moves": moves, "/api/adjust/save": save}
+          "/api/adjust/kinds": kinds, "/api/adjust/moves": moves,
+          "/api/adjust/addons": addons, "/api/adjust/exercises": exercises, "/api/adjust/save": save}
