@@ -3,10 +3,11 @@
 import { render, run, toast } from "./app.js";
 import { second } from "./dom.js";
 import { optionsBox } from "./options.js";
+import { pickerBox } from "./picker.js";
 import { S } from "./state.js";
 
 /** `at()` holds the open day and the open list (`open`, `box`). `load(kind, day, exercise)` gets a
- *  list's options, for the kinds "swap" and "move". `put(rows)` changes the week and returns how many
+ *  list's options, for the kinds "swap", "move" and "kind" (anything the day could hold). `put(rows)` changes the week and returns how many
  *  warnings that adds, and `takeBack()` undoes it. `reveal(day)` makes sure a day can be seen. */
 export function changer({ at, load, put, takeBack, reveal = () => {} }) {
   const opener = (kind, day, exercise) => [kind, day, exercise].filter(Boolean).join("-");
@@ -45,6 +46,19 @@ export function changer({ at, load, put, takeBack, reveal = () => {} }) {
     render(`#${opener(kind, day, exercise)}`);
   }
 
+  /** "Choose something else", below the swaps: the picker opens under its button. */
+  function openPicker(day) {
+    const { box } = at();
+    if (box.picker) { box.picker = null; render("#something-else"); return; }
+    run(async () => { box.picker = { kinds: await load("kind", day), kind: "", n: 0 }; }, "#pick-kind");
+  }
+
+  function somethingElse(d, choose) {
+    const { picker } = at().box;
+    return [second("Choose something else", () => openPicker(d.day), { id: "something-else", "aria-expanded": String(Boolean(picker)) }),
+      picker ? pickerBox({ picker, day: d.name, choose }) : null];
+  }
+
   function change(rows, said, day) {
     let added = 0;
     run(async () => { added = await put(rows); }, `#day-${day}`).then(() => {
@@ -65,9 +79,10 @@ export function changer({ at, load, put, takeBack, reveal = () => {} }) {
 
   /** The list that's open for a day's Session, if one is. */
   function lists(d, empty, keepEmpty) {
+    const swap = (o) => change([o.row], `${d.name} is now: ${o.title}.`, d.day);
     if (isOpen("swap", d.day)) return optionsBox({
       heading: empty ? "What would you like to do?" : `Instead of ${d.title}`, text: "Best fit first.", options: at().box.options,
-      choose: (o) => change([o.row], `${d.name} is now: ${o.title}.`, d.day),
+      choose: swap, after: somethingElse(d, swap),
       close: () => closeBox("swap", d.day), closeText: empty ? keepEmpty : `Keep ${d.title}`,
     });
     if (isOpen("move", d.day)) return optionsBox({

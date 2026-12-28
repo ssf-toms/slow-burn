@@ -29,6 +29,7 @@ export default function now() {
     changed() ? note("", h("p", null, h("b", null, "Your changes aren't saved yet.")), link("Go to Save", () => document.getElementById("discard").parentElement.firstElementChild.focus())) : null,
     burn(view, edit.jump),
     view.lighter ? note("", h("p", null, h("b", null, "A lighter week. "), view.lighter)) : null,
+    view.harder ? note("", h("p", null, h("b", null, "A harder week. "), view.harder)) : null,
     empty.length ? note("", h("p", null, h("b", null, `${listed(empty)} ${empty.length === 1 ? "is" : "are"} empty.`))) : null,
     warningsNote(view),
     earlier.length ? h("details", { open: S.now.earlier, on: { toggle: (e) => { S.now.earlier = e.target.open; } } },

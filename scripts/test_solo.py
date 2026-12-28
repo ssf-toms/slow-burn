@@ -571,6 +571,89 @@ class Changes(Planning):
         self.assertEqual(week["days"][2]["title"], "VO2max ride")
 
 
+class ChooseSomethingElse(Planning):
+    """Anything on any day (picking rule 10): the kind first, then the Workout."""
+    def kinds(self, body, day):
+        return {k["id"]: k for k in self.post("/api/kinds", {**body, "day": day})["options"]}
+
+    def test_every_kind_the_profile_allows_is_offered_with_your_step_marked(self):
+        body, _ = self.draft()
+        got = self.kinds(body, "Mon")
+        self.assertEqual([k["name"] for k in got.values()], ["Hard", "Easy", "Strength", "Rest"])  # the others aren't tiered
+        hard = got["hard"]
+        groups = list(dict.fromkeys(o["group"] for o in hard["options"]))
+        self.assertEqual({"Threshold ride", "Threshold run", "VO2max ride", "VO2max run"} - set(groups), set())
+        self.assertEqual(hard["options"][-1]["group"], "Fitness tests")
+        first = hard["options"][hard["start"]]
+        self.assertTrue(first["own"])
+        self.assertRegex(first["label"], r"^Step 2, your step: \d+ × \d+ min$")
+        self.assertEqual({o["label"].partition(":")[0] for o in hard["options"] if o["own"]}, {"Step 2, your step", "Step 3, your step"})
+        self.assertEqual(list(dict.fromkeys(o["group"] for o in got["easy"]["options"]))[0], "Ride")
+
+    def test_an_option_says_what_it_is_how_long_it_takes_and_what_it_warns_of(self):
+        body, _ = self.draft()
+        step = next(o for o in self.kinds(body, "Mon")["hard"]["options"] if o["row"]["workouts"] == ["vo2-4"])
+        self.assertEqual(step["title"], "VO2max ride, step 4 of 4")
+        self.assertRegex(step["summary"], r"\d+ min in all$")
+        self.assertTrue(step["about"])
+        self.assertIn("steps above yours", " ".join(step["warnings"]))
+        self.assertEqual(len(step["warnings"]), len(set(step["warnings"])))
+        strength = self.kinds(body, "Mon")["strength"]["options"][0]
+        self.assertIn("exercises", strength["summary"])
+        self.assertIn(", ", strength["about"])
+
+    def test_what_the_day_has_now_is_marked(self):
+        body, _ = self.draft()
+        now = [o["row"]["workouts"] for k in self.kinds(body, "Tue").values() for o in k["options"] if o["now"]]
+        self.assertEqual(now, [["vo2-2"]])
+
+    def test_a_left_out_add_on_is_explained_once(self):
+        body, _ = self.draft()  # Wednesday has an Add-on
+        got = self.kinds(body, "Wed")
+        self.assertEqual(got["rest"]["options"][0]["note"], "Leaves out the Add-on: a Rest day has none.")
+        easy = next(o for o in got["easy"]["options"] if o["group"] == "Ride")
+        self.assertEqual(easy["note"], "")
+        self.assertTrue(easy["row"]["addon"])
+
+    def test_another_place_is_named(self):
+        body, _ = self.draft()
+        swim = next(o for o in self.kinds(body, "Tue")["easy"]["options"] if o["group"] == "Swim")
+        self.assertEqual((swim["row"]["place"], swim["note"]), ("gym", "Place: gym."))
+
+    def test_any_day_can_become_any_kind_and_the_week_saves(self):
+        body, view = self.draft()
+        for day in icu.DAYS:
+            for kind, k in self.kinds(body, day).items():
+                with self.subTest(day=day, kind=kind):
+                    option = k["options"][k["start"]]
+                    week = self.post("/api/week", self.swapped(body, day, option))
+                    self.assertFalse([w for w in week["warnings"] if w["error"]])
+                    shown = week["days"][icu.DAYS.index(day)]
+                    self.assertTrue(shown["reason"].startswith("You chose this instead of "), shown["reason"])
+        for day, kind in (("Mon", "hard"), ("Wed", "hard"), ("Sat", "strength")):
+            k = self.kinds(body, day)[kind]
+            body = self.swapped(body, day, k["options"][k["start"]])
+        got = self.post("/api/save", body)
+        self.assertEqual([got["days"][n]["session"] for n in (0, 2, 5)], ["Quality", "Quality", "Strength"])
+        path = self.dir / "weeks" / "2026-W45.md"
+        self.assertIn("- Mon: You chose this instead of Rest.", path.read_text(encoding="utf-8"))
+        Rides.connect(self)
+        self.api.side_effect = lambda method, path, body=None, *a, **q: []
+        asked = self.post("/api/push", {"week": "2026-W45"})["confirm"]
+        self.assertIn("That makes 4 hard days", " ".join(asked))
+        self.assertIn("pushed", self.post("/api/push", {"week": "2026-W45", "confirmed": True}))
+
+    def test_an_empty_day_can_be_filled(self):
+        body, _ = self.draft()
+        empty = {**body["days"][1], "workouts": [], "extend": None, "gap": "nothing fits"}
+        body = {**body, "days": [empty if r["day"] == "Tue" else r for r in body["days"]]}
+        self.assertTrue(self.kinds(body, "Tue")["easy"]["options"][0]["row"]["reason"].startswith("You chose this for the empty day."))
+
+    def test_a_day_it_cannot_read_is_refused(self):
+        body, _ = self.draft()
+        self.post("/api/kinds", {**body, "day": "Someday"}, status=422)
+
+
 class Saving(Planning):
     path = property(lambda self: self.dir / "weeks" / "2026-W45.md")
 
@@ -725,6 +808,14 @@ class FirstWeek(Planning):
 
 class NoLadders(Planning):
     profile = "profile-home.md"
+
+    def test_the_other_kinds_are_offered_and_a_mobility_session_names_its_exercises(self):
+        body, _ = self.draft(done={})
+        got = {k["name"]: k["options"] for k in self.post("/api/kinds", {**body, "day": "Wed"})["options"]}
+        self.assertEqual(list(got), ["Strength", "Mobility", "Walk", "Rest", "Other"])
+        self.assertEqual([o["label"] for o in got["Strength"]], ["Strength", "Mobility, then strength"])
+        self.assertIn("Cat-cow", got["Mobility"][0]["about"])
+        self.assertIn("Pilates class", [o["label"] for o in got["Other"]])
 
     def records(self):
         self.last = self.unreviewed("profile-home-2026-W45.md", "2026-W45.md")

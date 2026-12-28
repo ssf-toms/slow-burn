@@ -511,6 +511,15 @@ def swaps(body, today):
     return dict(options=out if show else first_planned(c, plan, old, profile) + out)
 
 
+def kinds(body, today):
+    """Anything the day could hold, by kind, for "Choose something else"."""
+    c = Checkin(body, today)
+    plan, profile = c.plan(), c.updated_profile()
+    old = day_of(body, plan)
+    found = planner.choices(plan, old["day"], profile, icu.load_bank(), c.state(), c.with_done())
+    return dict(options=solo_week.kind_options(found, old, old, c.bank, profile, c.level, lambda rows: own_new(c, plan, rows)))
+
+
 def exercise_view(c, row, old, exercise):
     new = next(i for i in icu.row_ids(row) if i not in icu.row_ids(old))
     e, was = c.bank[new], c.bank[exercise]
@@ -718,5 +727,5 @@ def push(body, today):
 
 
 ROUTES = {"/api/start": start, "/api/rides": rides, "/api/review": review, "/api/choices": choices,
-          "/api/draft": draft, "/api/week": week, "/api/swaps": swaps, "/api/moves": moves,
+          "/api/draft": draft, "/api/week": week, "/api/swaps": swaps, "/api/kinds": kinds, "/api/moves": moves,
           "/api/save": save, "/api/saved": saved, "/api/push": push}

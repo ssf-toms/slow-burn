@@ -89,6 +89,7 @@ class Opening(Adjusting):
         body, view = self.open()
         self.assertTrue(any(w["error"] and "Thu" in w["days"] for w in view["warnings"]))
         self.post("/api/adjust/swaps", {**body, "day": "Thu"})
+        self.post("/api/adjust/kinds", {**body, "day": "Thu"})
         self.post("/api/adjust/moves", {**body, "day": "Thu"})
         self.post("/api/adjust/save", self.rested(body, view, "Thu"))
         self.assertEqual(self.plan()["Thu"]["workouts"], [])
@@ -236,6 +237,48 @@ class Changing(Adjusting):
         self.today = dt.date(2026, 10, 29)
         self.assertIn("being ill", self.texts(self.open()[1]))
 
+    def kinds(self, body, day):
+        return {k["id"]: k for k in self.post("/api/adjust/kinds", {**body, "day": day})["options"]}
+
+    def test_any_day_that_can_change_can_become_any_kind(self):
+        body, _ = self.open()
+        for day in ("Wed", "Thu", "Fri", "Sat", "Sun"):
+            for kind, k in self.kinds(body, day).items():
+                with self.subTest(day=day, kind=kind):
+                    option = next((o for o in k["options"] if not o["now"]), None)
+                    if option:
+                        view = self.post("/api/adjust/week", self.put(body, option["row"]))
+                        self.assertFalse([w for w in view["warnings"] if w["error"]])
+                        self.assertEqual([c["day"] for c in view["changes"]], [day])
+        self.post("/api/adjust/kinds", {**body, "day": "Tue"}, status=409)
+
+    def test_a_free_choice_is_logged_as_a_swap_and_called_harder(self):
+        body, _ = self.open()
+        hard = self.kinds(body, "Fri")["hard"]
+        own = hard["options"][hard["start"]]
+        self.assertTrue(own["own"])
+        week = self.put(body, own["row"])
+        view = self.post("/api/adjust/week", week)
+        self.assertIn("3 hard Sessions instead of 2 and 6 training days instead of 5", view["harder"])
+        self.assertIsNone(view["lighter"])
+        self.assertTrue(self.by_day(view)["Fri"]["reason"].startswith("You chose this instead of Rest."))
+        self.post("/api/adjust/save", week)
+        self.assertEqual(self.adjustments()[-1], f"- 10-30: rest → {own['row']['workouts'][0]}")
+        self.assertEqual(planner.read_record(self.last)["level"], "normal")
+
+    def test_a_week_with_more_hard_days_but_fewer_training_days_is_only_called_harder(self):
+        body, view = self.open()
+        hard = self.kinds(body, "Wed")["hard"]
+        week = self.put(self.rested(body, view, "Sat"), hard["options"][hard["start"]]["row"])
+        view = self.post("/api/adjust/week", week)
+        self.assertIn("3 hard Sessions instead of 2.", view["harder"])
+        self.assertIsNone(view["lighter"])
+
+    def test_a_step_above_your_own_is_said_once(self):
+        body, _ = self.open()
+        above = next(o for o in self.kinds(body, "Fri")["hard"]["options"] if o["row"]["workouts"] == ["th-4"])
+        self.assertEqual(sum("above yours" in w for w in above["warnings"]), 1)
+
 
 class PlaceGone(Adjusting):
     """The gym was renamed in the profile after the week was planned with a swim there."""
@@ -269,6 +312,11 @@ class PlaceGone(Adjusting):
         self.assertEqual([w for w in view["warnings"] if w["error"]], [])
         self.post("/api/adjust/save", body)
         self.assertEqual((self.plan()["Thu"]["place"], self.plan()["Sat"]["place"]), (None, "pool-hall"))
+
+    def test_an_affected_day_can_become_something_else(self):
+        body, _ = self.open()
+        kinds = self.post("/api/adjust/kinds", {**body, "day": "Sat"})["options"]
+        self.assertTrue(all(o["row"]["place"] != "gym" and not o["now"] for k in kinds for o in k["options"]))
 
     def test_an_affected_day_can_be_moved_or_rested(self):
         body, view = self.open()

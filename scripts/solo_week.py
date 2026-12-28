@@ -6,6 +6,7 @@ rows the page sends back. No web code, and no rules of its own: those are in pla
   problems(plan, bank, profile, ...)     the week's errors and warnings, each with its days
   state_before(...), steps_before(...)   the Ladder steps a saved week was planned from
   swap_options(...), move_options(...)   what a day could change to, for the page's lists
+  kind_options(...)                      anything a day could hold, for "Choose something else"
   read_rows(rows, start, bank, ...)      the page's rows as planner.py has them, checked
   words(text, bank)                      a sentence from planner.py or icu.py in plain words
 
@@ -449,17 +450,72 @@ def swap_options(options, old, bank, profile, level, new_warnings, show=None):
     """planner.swaps' options for the day `old`, as the page shows them. `show(option)` gives an
     option's {title, summary, note} and its row; the default is for a whole Session."""
     def session(o):
-        instead = "You chose this for the empty day." if not old["workouts"] and old["session"] != "Recovery" \
-            else f"You chose this instead of {day_title(old, bank)}."
-        return swap_view(o["label"], o["row"], old, bank, profile, level), dict(o["row"], reason=f"{instead} {o['row']['reason']}".strip())
+        return swap_view(o["label"], o["row"], old, bank, profile, level), chosen_row(o["row"], old, bank)
     out = []
     for o in options:
         view, row = (show or session)(o)
-        # planner.choices and the page both warn about a step: say it once.
-        warnings = dict.fromkeys(words(w, bank) for w in o["warnings"] + new_warnings([o["row"]]))
-        out.append(dict(view, row=row_out(row), warnings=list(warnings)))
+        out.append(dict(view, row=row_out(row), warnings=said_warnings(o, bank, new_warnings)))
     # A test stays last (picking rule 7).
     return sorted(out, key=lambda o: (o["row"]["session"] == "Test", bool(o["warnings"])))
+
+
+def chosen_row(row, old, bank):
+    """An option's row, with a reason that says the athlete chose it."""
+    instead = "You chose this for the empty day." if not old["workouts"] and old["session"] != "Recovery" \
+        else f"You chose this instead of {day_title(old, bank)}."
+    return dict(row, reason=f"{instead} {row['reason']}".strip())
+
+
+def said_warnings(option, bank, new_warnings):
+    # planner.choices and the page both warn about a step: say it once.
+    return list(dict.fromkeys(words(w, bank) for w in option["warnings"] + new_warnings([option["row"]])))
+
+
+def kind_options(kinds, was, old, bank, profile, level, new_warnings):
+    """planner.choices' kinds for the day `old`, as the page's two drop-downs show them: each has
+    `options`, those of one group together, and `start`, the one to begin on. `was` is the day as
+    the page has it, to mark the option that changes nothing (`now`)."""
+    out = []
+    for kind, options in kinds.items():
+        shown = [dict(kind_view(o, old, bank, profile, level), own=o["own"], now=same_day(o["row"], was),
+                      row=row_out(chosen_row(o["row"], old, bank)), warnings=said_warnings(o, bank, new_warnings))
+                 for o in options]
+        groups = list(dict.fromkeys(o["group"] for o in shown))
+        shown.sort(key=lambda o: groups.index(o["group"]))
+        out.append(dict(id=kind, name=kind.capitalize(), options=shown,
+                        start=next((n for n, o in enumerate(shown) if o["own"]), 0)))
+    return out
+
+
+def same_day(a, b):
+    return all((a.get(f) or None) == (b.get(f) or None) for f in ("session", "place", "workouts", "addon", "extend"))
+
+
+def kind_view(o, old, bank, profile, level):
+    """One of planner.choices' options: its `label` in the drop-down and the `group` it's under,
+    and under that its title, summary, what it is (`about`) and what else it changes (`note`)."""
+    row = o["row"]
+    view = day_view(row, bank, profile, level)
+    title, label, group = view["title"], o["label"], None
+    first = bank[row["workouts"][0]] if row["workouts"] else None
+    extra = sum(icu.is_exercise(bank[i]) for i in row["workouts"])
+    if extra:  # composed: its label lists every Exercise
+        about = o["label"]
+        more = "" if row["session"] == "Strength" or icu.is_exercise(first) else f", with {extra} more exercises"
+        title = label = title + more
+    else:
+        about = next((p["text"] for p in description(first, profile) if p["type"] == "text"), "") if first else ""
+    if row["session"] == "Quality":
+        group, ladder = title, view["ladder"]
+        label = f"Step {ladder['step']}{', your step' if o['own'] else ''}: {reps(first) or first['name']}"
+        title = f"{title}, step {ladder['step']} of {ladder['of']}" + (", your step" if o["own"] else "")
+    elif row["session"] == "Test":
+        group = "Fitness tests"
+    elif row["session"] == "Endurance":
+        group = first["sport"].capitalize()
+    place = f"Place: {row['place'] or next(iter(icu.places(profile)))}." if first and row["place"] != old["place"] else ""
+    return dict(label=label, group=group, title=title, summary=view["summary"], about=about,
+                note=" ".join(filter(None, [place, o["note"]])))
 
 
 def swap_view(label, row, old, bank, profile, level):

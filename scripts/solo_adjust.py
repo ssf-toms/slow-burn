@@ -141,16 +141,23 @@ class Adjustment:
         now = self.own_warnings(self.plan)
         return [w for w in self.own_warnings(solo_week.with_rows(self.plan, rows)) if w not in now]
 
-    def lighter(self):
-        """A sentence when the changes leave the week lighter than its Level, or None."""
+    def compared(self):
+        """{lighter, harder}: a sentence when the changes leave the week lighter or harder than its
+        Level, or None. A week that's harder in one way and lighter in another is called harder."""
         kinds = [cell["kind"] for cell in planner.template_cells(self.profile, self.level).values()]
         usual = kinds.count("Quality"), len(kinds) - kinds.count("Recovery")
         old, now = (counts(days, self.bank) for days in (self.old, self.plan["days"]))
-        parts = [f"{n} {word}{'' if n == 1 else 's'} instead of {most}" for n, was, most, word in
-                 zip(now, old, usual, ("hard Session", "training day")) if n < was and n < most]
         name = self.level.capitalize()
-        return f"This makes it lighter than a usual {name} week: {listed(parts)}. That's fine, and there's no need to " \
-               f"catch up. It stays in your records as a {name} week." if parts else None
+
+        def parts(changed):
+            return listed(f"{n} {word}{'' if n == 1 else 's'} instead of {most or 'none'}" for n, was, most, word in
+                          zip(now, old, usual, ("hard Session", "training day")) if changed(n, was) and changed(n, most))
+        more, less = parts(int.__gt__), parts(int.__lt__)
+        return dict(
+            harder=f"This makes it harder than a usual {name} week: {more}. That's your choice to make. "
+                   f"It stays in your records as a {name} week." if more else None,
+            lighter=f"This makes it lighter than a usual {name} week: {less}. That's fine, and there's no need to "
+                    f"catch up. It stays in your records as a {name} week." if less and not more else None)
 
     def alternative(self, d):
         """The row with a day's Alternative in place of its Session, or None. It may be at
@@ -183,7 +190,7 @@ class Adjustment:
         # A warning about a day that has passed is no use any more, and an error there stops nothing.
         warnings = [w for w in out["warnings"] + own if not w["days"] or can & set(w["days"])]
         return dict(out, version=self.record["version"], warnings=warnings, empty=[d for d in out["empty"] if d in can],
-                    changes=[{k: c[k] for k in ("day", "days", "text")} for c in self.changes()], lighter=self.lighter())
+                    changes=[{k: c[k] for k in ("day", "days", "text")} for c in self.changes()], **self.compared())
 
 
 def rests(d):
@@ -239,16 +246,32 @@ def week(body, today):
     return Adjustment(body, today).view()
 
 
-def swaps(body, today):
-    """What could replace a day's Session, best fit first, as at the Check-in."""
-    a = Adjustment(body, today)
-    was = a.day(body)
+def around(a, was):
+    """What planner.swaps and choices need for a day: (the day, the plan, state, records), without
+    a Place the profile has lost or Workouts the Bank has lost."""
     old = a.at_known_place(was)
     records = [r for r in planner.load_records() if r["start"] < a.record["start"]]
     old = dict(old, workouts=[i for i in old["workouts"] if i in a.bank], addon=[i for i in old["addon"] if i in a.bank])
     plan = dict(a.plan, days=[old if d["day"] == old["day"] else d for d in a.plan["days"]])
-    options = planner.swaps(plan, old["day"], a.profile, icu.load_bank(), solo_week.state_before(records, a.profile, a.bank), records)
+    return old, plan, solo_week.state_before(records, a.profile, a.bank), records
+
+
+def swaps(body, today):
+    """What could replace a day's Session, best fit first, as at the Check-in."""
+    a = Adjustment(body, today)
+    was = a.day(body)
+    old, plan, state, records = around(a, was)
+    options = planner.swaps(plan, old["day"], a.profile, icu.load_bank(), state, records)
     return dict(options=same_elsewhere(a, was) + solo_week.swap_options(options, old, a.bank, a.profile, a.level, a.new_warnings))
+
+
+def kinds(body, today):
+    """Anything the day could hold, by kind, as at the Check-in."""
+    a = Adjustment(body, today)
+    was = a.day(body)
+    old, plan, state, records = around(a, was)
+    found = planner.choices(plan, old["day"], a.profile, icu.load_bank(), state, records)
+    return dict(options=solo_week.kind_options(found, was, old, a.bank, a.profile, a.level, a.new_warnings))
 
 
 def same_elsewhere(a, d):
@@ -295,4 +318,4 @@ def save(body, today):
 
 
 ROUTES = {"/api/adjust/open": open_week, "/api/adjust/week": week, "/api/adjust/swaps": swaps,
-          "/api/adjust/moves": moves, "/api/adjust/save": save}
+          "/api/adjust/kinds": kinds, "/api/adjust/moves": moves, "/api/adjust/save": save}
