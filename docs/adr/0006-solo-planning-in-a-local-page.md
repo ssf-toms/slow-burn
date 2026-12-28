@@ -8,5 +8,6 @@ Solo needs the planning and picking rules in code, and until now they existed on
 
 - The rules exist in two places. A change to a picking or planning rule must be made in the prose and in the code, in the same commit.
 - Checks on the whole week (Quality spacing, repeated Workouts, strength balance) are shared by solo and guided weeks, and only ever warn.
-- Solo never blocks on a training rule: it warns, and can push after one confirmation. Guided weeks keep `push-week`'s refusal, which catches Claude's mistakes.
+- Solo never blocks on a training rule: it warns, and can push after one confirmation. For guided weeks, `push-week` still refuses by default, which catches Claude's mistakes. Amended 2026-12-28: once the athlete confirms the warnings, a guided week can be pushed too, because otherwise a week they changed freely in solo couldn't be changed with Claude.
+- What solo offers isn't limited by the training rules either (added 2026-12-28): the athlete can put any Workout they have the Equipment for on any day. The draft, and Claude unasked, still keep to the rules.
 - intervals.icu becomes optional in solo. Without it, rides are reported by the athlete, like every other Session.
