@@ -654,6 +654,99 @@ class ChooseSomethingElse(Planning):
         self.post("/api/kinds", {**body, "day": "Someday"}, status=422)
 
 
+class EditExercises(Planning):
+    """Add-ons and single Exercises that come and go (picking rule 10)."""
+    profile = "profile-home.md"
+
+    def setUp(self):
+        super().setUp()
+        self.body, self.view = self.draft(done={})
+
+    def records(self):
+        self.last = self.unreviewed("profile-home-2026-W45.md", "2026-W45.md")
+        self.today = dt.date(2026, 11, 8)
+
+    def ask(self, what, day, **more):
+        return self.post(f"/api/{what}", {**self.body, "day": day, **more})["options"]
+
+    def put(self, row):
+        """The day after a change to it, and the texts of the week's warnings about it."""
+        self.body = self.swapped(self.body, row["day"], {"row": row})
+        self.view = self.post("/api/week", self.body)
+        return self.day(row["day"]), " ".join(w["text"] for w in self.view["warnings"] if row["day"] in w["days"])
+
+    def day(self, name):
+        return next(d for d in self.view["days"] if d["day"] == name)
+
+    def of(self, session, look=None):
+        return next(d for d in self.view["days"] if d["session"] == session and look in (None, d["look"]))
+
+    def test_an_add_on_comes_and_goes(self):
+        day = self.of("Strength")
+        self.assertTrue(day["edits"]["canAdd"])
+        self.assertIsNone(day["edits"]["withoutAddon"])
+        options = self.ask("addons", day["day"])
+        self.assertEqual([o["title"] for o in options], ["Strength", "Mobility"])
+        self.assertRegex(options[1]["summary"], r"^\w.*, .*, about \d+ min$")
+        after, _ = self.put(options[1]["row"])
+        self.assertIn("of mobility", after["summary"])
+        self.assertFalse(after["edits"]["canAdd"])
+        self.assertEqual(self.ask("addons", day["day"]), [])
+        back, _ = self.put(after["edits"]["withoutAddon"])
+        self.assertEqual((back["row"]["addon"], back["reason"]), ([], day["reason"]))
+
+    def test_an_exercise_comes_and_goes_and_an_unusual_size_warns(self):
+        day = self.of("Recovery", "mobility")
+        part = next(p for p in day["parts"] if p["type"] == "exercises")
+        self.assertEqual(part["block"], "workouts-mobility")
+        options = self.ask("exercises", day["day"], block=part["block"])
+        self.assertRegex(options[0]["summary"], r"^For the .+\. \d")
+        after, warned = self.put(options[0]["row"])
+        self.assertEqual((len(after["row"]["workouts"]), warned), (len(part["exercises"]) + 1, ""))
+        for m in part["exercises"][:3]:
+            after, warned = self.put(after["edits"]["without"][m["id"]])
+        self.assertIn("A mobility Session usually has 6 to 8 exercises. This one has 4.", warned)
+        while len(after["row"]["workouts"]) > 1:
+            after, warned = self.put(after["edits"]["without"][after["row"]["workouts"][0]])
+        self.assertIn("This one has 1.", warned)
+        self.assertEqual(after["edits"]["without"], {after["row"]["workouts"][0]: None})
+
+    def test_a_small_add_on_warns_and_its_last_exercise_takes_it_away(self):
+        day = self.of("Strength")
+        after, _ = self.put(self.ask("addons", day["day"])[0]["row"])
+        while len(after["row"]["addon"]) > 1:
+            after, warned = self.put(after["edits"]["without"][after["row"]["addon"][0]])
+        self.assertIn("An Add-on usually has 2 to 4 exercises. This one has 1.", warned)
+        after, warned = self.put(after["edits"]["without"][after["row"]["addon"][0]])
+        self.assertEqual((after["row"]["addon"], warned), ([], ""))
+
+    def test_a_rest_day_with_an_add_on_shows_it_and_lets_it_go(self):
+        rest = dict(self.of("Recovery")["row"], workouts=[], addon=["cat-cow", "open-book"])
+        after, warned = self.put(rest)
+        self.assertIn("A Rest day has nothing after it.", warned)
+        self.assertEqual((after["look"], after["title"]), ("rest", "Rest"))
+        self.assertEqual([m["id"] for p in after["parts"] for m in p["exercises"]], rest["addon"])
+        self.assertRegex(after["summary"], r"^About \d+ min of mobility$")
+        self.assertFalse(after["edits"]["canAdd"])
+        after, _ = self.put(after["edits"]["withoutAddon"])
+        self.assertEqual((after["parts"], after["summary"], after["edits"]["canAdd"]), ([], "A full day off", False))
+
+    def test_what_cannot_be_read_is_refused(self):
+        day = self.of("Strength")["day"]
+        for block in (None, 5, "", "addon-strength", "done-strength", "workouts-", "workouts"):
+            with self.subTest(block):
+                self.post("/api/exercises", {**self.body, "day": day, "block": block}, status=422)
+        self.post("/api/addons", {**self.body, "day": "Someday"}, status=422)
+
+    def test_an_edited_week_saves_and_a_saved_one_has_nothing_to_edit(self):
+        day = self.of("Strength")["day"]
+        after, _ = self.put(self.ask("addons", day)[1]["row"])
+        saved = self.post("/api/save", self.body)
+        self.assertNotIn("edits", saved["days"][0])
+        written = icu.parse_week(self.dir / "weeks" / "2026-W46.md")[1]
+        self.assertEqual(next(d for d in written if d["day"] == day)["addon"], after["row"]["addon"])
+
+
 class Saving(Planning):
     path = property(lambda self: self.dir / "weeks" / "2026-W45.md")
 

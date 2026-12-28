@@ -280,6 +280,118 @@ class Changing(Adjusting):
         self.assertEqual(sum("above yours" in w for w in above["warnings"]), 1)
 
 
+class EditExercises(Adjusting):
+    """Add-ons and single Exercises, as at the Check-in, and how each is logged."""
+    def setUp(self):
+        super().setUp()
+        self.body, view = self.open()
+        self.addon = self.by_day(view)["Wed"]["row"]["addon"]
+
+    def ask(self, what, day, status=200, **more):
+        return self.post(f"/api/adjust/{what}", {**self.body, "day": day, **more}, status)
+
+    def change(self, row):
+        """The changed day, and the week, after putting `row` in it."""
+        self.body = self.put(self.body, row)
+        view = self.post("/api/adjust/week", self.body)
+        return self.by_day(view)[row["day"]], view
+
+    def logged(self):
+        self.post("/api/adjust/save", self.body)
+        return self.adjustments()[-1]
+
+    def name(self, i):
+        return icu.load_bank()[i]["name"]
+
+    def test_only_a_day_that_can_change_can_be_edited(self):
+        view = self.open()[1]
+        self.assertEqual([d["day"] for d in view["days"] if "edits" in d], ["Wed", "Thu", "Fri", "Sat", "Sun"])
+        self.ask("addons", "Tue", status=409)
+        self.ask("exercises", "Mon", status=409, block="addon-strength")
+        self.ask("swaps", "Wed", status=422, exercise=5)
+
+    def test_an_exercise_is_swapped_and_logged(self):
+        old = self.addon[1]
+        option = self.ask("swaps", "Wed", exercise=old)["options"][0]
+        self.assertTrue(option["same"])
+        new = option["row"]["addon"][1]
+        day, view = self.change(option["row"])
+        self.assertIn(f"You swapped {self.name(old)} for {self.name(new)}.", day["reason"])
+        self.assertEqual(view["changes"][0]["text"],
+                         f"Wednesday: {day['title']}, with {self.name(new)} instead of {self.name(old)}")
+        self.assertRegex(self.logged(), rf"^- 10-28: \S+, with {new} instead of {old}$")
+
+    def test_an_exercise_is_added_and_another_removed(self):
+        option = self.ask("exercises", "Wed", block="addon-strength")["options"][0]
+        new = option["row"]["addon"][-1]
+        day, view = self.change(option["row"])
+        self.assertEqual(view["changes"][0]["text"], f"Wednesday: {day['title']}, with {self.name(new)}")
+        day, view = self.change(day["edits"]["without"][self.addon[0]])
+        self.assertEqual(day["row"]["addon"], [*self.addon[1:], new])
+        self.assertRegex(self.logged(), rf"^- 10-28: \S+, with {new} instead of {self.addon[0]}$")
+        self.assertEqual(self.plan()["Wed"]["addon"], [*self.addon[1:], new])
+
+    def test_an_add_on_is_removed(self):
+        day, view = self.change(self.by_day(self.open()[1])["Wed"]["edits"]["withoutAddon"])
+        self.assertEqual(view["changes"][0]["text"], f"Wednesday: {day['title']}, without the Add-on")
+        self.assertRegex(self.logged(), r"^- 10-28: \S+, without the Add-on$")
+        self.assertEqual(self.plan()["Wed"]["addon"], [])
+
+    def test_an_add_on_is_added_after_a_hard_session(self):
+        strength = self.ask("addons", "Thu")["options"]
+        self.assertEqual([o["title"] for o in strength], ["Strength"])  # mobility isn't tiered
+        self.assertIn("make a hard day harder", " ".join(strength[0]["warnings"]))
+        day, view = self.change(strength[0]["row"])
+        self.assertEqual(view["changes"][0]["text"], f"Thursday: {day['title']}, with a strength Add-on")
+        self.assertIsNone(view["harder"])  # it was a training day already
+        self.assertEqual(self.logged(), f"- 10-29: run-tempo-2, with the Add-on {', '.join(day['row']['addon'])}")
+
+    def test_an_add_on_on_a_rest_day_is_removed(self):
+        text = self.last.read_text(encoding="utf-8")
+        self.last.write_text(re.sub(r"(\| Fri [^|]*\|[^|]*\| Recovery\s*\|[^|]*\|)[^|]*\|", r"\1 cat-cow, open-book |", text), encoding="utf-8")
+        self.body, view = self.open()
+        friday = self.by_day(view)["Fri"]
+        self.assertEqual([m["id"] for m in friday["parts"][0]["exercises"]], ["cat-cow", "open-book"])
+        _, view = self.change(friday["edits"]["withoutAddon"])
+        self.assertEqual(view["changes"][0]["text"], "Friday: Rest, without the Add-on")
+        self.assertEqual(self.logged(), "- 10-30: rest, without the Add-on")
+        self.assertEqual([d["ill"] for d in self.open()[1]["days"]], [False] * 7)
+
+    def test_a_session_and_its_add_on_changed_together_are_one_line(self):
+        option = next(o for o in self.ask("swaps", "Wed")["options"] if o["row"]["workouts"] == ["run-easy-8-10"])
+        day, _ = self.change(option["row"])
+        self.change(day["edits"]["withoutAddon"])
+        self.assertRegex(self.logged(), r"^- 10-28: \S+ → run-easy-8-10, without the Add-on$")
+
+
+class StrengthWeek(Adjusting):
+    """A week of strength and mobility at home, on its Monday."""
+    profile, today = "profile-home.md", dt.date(2026, 11, 2)
+
+    def records(self):
+        self.last = self.unreviewed("profile-home-2026-W45.md", "2026-W45.md")
+
+    def test_exercises_of_a_session_come_and_go(self):
+        body, view = self.open()
+        day = next(d for d in view["days"] if d["session"] == "Strength")
+        ids = day["row"]["workouts"]
+        view = self.post("/api/adjust/week", self.put(body, day["edits"]["without"][ids[0]]))
+        self.assertRegex(view["changes"][0]["text"], rf"^{day['name']}: Mobility, then strength, without \w")
+        body = self.put(body, day["edits"]["without"][ids[0]])
+        self.post("/api/adjust/save", body)
+        self.assertEqual(self.plan()[day["day"]]["workouts"], ids[1:])
+        self.assertIn(f"\n- {day['date'][5:]}: Mobility, Strength, without {ids[0]}\n", self.last.read_text(encoding="utf-8"))
+
+    def test_only_a_strength_add_on_makes_a_walk_day_a_training_day(self):
+        body, view = self.open()
+        sunday = dict(self.by_day(view)["Sun"]["row"], session="Recovery", workouts=["rec-walk"], addon=[], place=None)
+        body = self.put(body, sunday)
+        before = self.post("/api/adjust/week", body)["harder"]
+        strength, mobility = self.post("/api/adjust/addons", {**body, "day": "Sun"})["options"]
+        self.assertEqual(self.post("/api/adjust/week", self.put(body, mobility["row"]))["harder"], before)
+        self.assertIn("training days instead of", self.post("/api/adjust/week", self.put(body, strength["row"]))["harder"])
+
+
 class PlaceGone(Adjusting):
     """The gym was renamed in the profile after the week was planned with a swim there."""
     def setUp(self):

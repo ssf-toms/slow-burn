@@ -6,17 +6,19 @@ import { term } from "./terms.js";
 const SHORT = { quality: "Hard", test: "Test", endurance: "Easy", strength: "Strength", mobility: "Mobility", walk: "Walk", rest: "Rest", other: "Other", gap: "Empty" };
 const heat = (percent) => `var(--${percent <= 61 ? "sage" : percent <= 76 ? "saffron" : "ember"})`;
 
-/** What to do on a day. `swapExercise(part, exercise)` can add something to each exercise of a composed Session. */
-export function instructions(d, swapExercise) {
+/** What to do on a day. `tools` adds the buttons that change its Exercises (exercises.js). */
+export function instructions(d, tools) {
+  const parts = () => d.parts.map((p) => PARTS[p.type](p, tools));
   if (d.look === "gap" && !d.session) return [h("p", null, "Nothing is planned for this day.")];  // a week that was started partway
-  if (d.look === "gap") return [h("p", null, d.gap || "This day has a Session in your usual week, but nothing is chosen for it."), h("p", null, "It stays empty until you choose something. Slow Burn never makes a workout up: it only picks from the ", term("bank"), ".")];
-  if (d.look === "rest") return [h("p", null, "Nothing to do. Rest is part of the plan.")];
+  if (d.look === "gap") return [h("p", null, d.gap || "This day has a Session in your usual week, but nothing is chosen for it."), h("p", null, "It stays empty until you choose something. Slow Burn never makes a workout up: it only picks from the ", term("bank"), "."), parts()];
+  if (d.look === "rest") return d.parts.length ? [h("p", null, "This is a rest day, but it still has these exercises. You can leave them out."), parts()]
+    : [h("p", null, "Nothing to do. Rest is part of the plan.")];
   return [
     d.ladder ? h("p", null, "This is a ", term("quality"), " Session: ", term(d.ladder.name), ", ", term("ladder", `step ${d.ladder.step}`), ` of ${d.ladder.of}.`) : null,
     d.look === "endurance" ? h("p", null, "This is an ", term("endurance"), " Session.") : null,
     d.place ? h("p", null, "Place: ", h("b", null, d.place)) : null,
     d.gap ? h("p", null, d.gap) : null,
-    d.parts.map((p) => PARTS[p.type](p, swapExercise)),
+    parts(),
     d.alternative ? h("p", null, term("alternative"), ` on the day: ${d.alternative}.`) : null,
   ];
 }
@@ -32,15 +34,16 @@ const PARTS = {
       h("ul", null, g.steps.map((s) => h("li", null, `${s.length} ${s.effort} (${s.target})`)))))),
     h("p", null, term("watts", "What do the watts mean?")),
   ],
-  exercises: (p, swapExercise) => [
+  exercises: (p, tools) => [
     p.title ? h("h3", null, p.title) : null,
     p.field === "addon" ? h("p", null, `${p.rounds} rounds of this `, term("addon"), ".")
       : p.mobility ? h("p", null, `Do ${p.rounds} `, term("rounds"), ", slowly. ", term("mobility"), " should never hurt.")
         : h("p", null, `Do ${p.rounds} `, term("rounds"), " of these exercises. Pick a weight that leaves you able to do two or three more."),
     h("ol", { class: "exercises" }, p.exercises.map((m) => {
-      const [act, box] = swapExercise?.(p, m) || [];
-      return h("li", null, h("div", { class: "ex" }, h("div", null, h("b", null, m.name), `, ${m.amount}`, h("br"), m.cue), act), box);
+      const [act, ...below] = tools?.exercise(p, m) || [];
+      return h("li", null, h("div", { class: "ex" }, h("div", null, h("b", null, m.name), `, ${m.amount}`, h("br"), m.cue), act), below);
     })),
+    tools?.block(p),
   ],
 };
 

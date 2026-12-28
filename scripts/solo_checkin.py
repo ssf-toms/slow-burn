@@ -218,7 +218,14 @@ class Checkin:
                     days=solo_week.read_rows(self.rows, self.start, self.bank, self.profile))
 
     def view(self, plan):
-        return solo_week.week_view(plan, self.bank, self.updated_profile(), **self.known())
+        profile = self.updated_profile()
+        out = solo_week.week_view(plan, self.bank, profile, **self.known())
+        for shown, d in zip(out["days"], plan["days"]):
+            shown["edits"] = solo_week.edits(d, self.bank, profile)
+        return out
+
+    def last_days(self):
+        return self.last["days"] if self.last else []
 
     def known(self):
         """What solo_week.own_warnings needs to know."""
@@ -500,15 +507,30 @@ def own_new(c, plan, rows):
 def swaps(body, today):
     """What could replace a day's Session, or one Exercise in it, best fit first."""
     c = Checkin(body, today)
-    plan, exercise = c.plan(), body.get("exercise")
+    plan, exercise, profile = c.plan(), solo_week.exercise_of(body), c.updated_profile()
     old = day_of(body, plan)
-    if exercise is not None and not isinstance(exercise, str):
-        raise icu.PlanError("The page asked about an Exercise that can't be read. Reload it.")
-    profile = c.updated_profile()
     options = planner.swaps(plan, old["day"], profile, icu.load_bank(), c.state(), c.with_done(), exercise)
-    show = None if exercise is None else lambda o: (exercise_view(c, o["row"], old, exercise), o["row"])
-    out = solo_week.swap_options(options, old, c.bank, profile, c.level, lambda rows: own_new(c, plan, rows), show)
-    return dict(options=out if show else first_planned(c, plan, old, profile) + out)
+    about = c.bank, profile, c.level, lambda rows: own_new(c, plan, rows)
+    if exercise is not None:
+        return dict(options=solo_week.exercise_swaps(options, old, exercise, *about, c.last_days()))
+    return dict(options=first_planned(c, plan, old, profile) + solo_week.swap_options(options, old, *about))
+
+
+def addons(body, today):
+    """The Add-ons a day could have."""
+    c = Checkin(body, today)
+    plan = c.plan()
+    options = planner.addons(plan, day_of(body, plan)["day"], c.updated_profile(), icu.load_bank(), c.state(), c.with_done())
+    return dict(options=solo_week.addon_options(options, c.bank, c.level, lambda rows: own_new(c, plan, rows)))
+
+
+def exercises(body, today):
+    """The Exercises that could join one block of a day."""
+    c = Checkin(body, today)
+    plan, block = c.plan(), solo_week.block_of(body)
+    options = planner.additions(plan, day_of(body, plan)["day"], *block, c.updated_profile(), icu.load_bank(),
+                                c.state(), c.with_done())
+    return dict(options=solo_week.exercise_options(options, c.bank, lambda rows: own_new(c, plan, rows), c.last_days()))
 
 
 def kinds(body, today):
@@ -518,15 +540,6 @@ def kinds(body, today):
     old = day_of(body, plan)
     found = planner.choices(plan, old["day"], profile, icu.load_bank(), c.state(), c.with_done())
     return dict(options=solo_week.kind_options(found, old, old, c.bank, profile, c.level, lambda rows: own_new(c, plan, rows)))
-
-
-def exercise_view(c, row, old, exercise):
-    new = next(i for i in icu.row_ids(row) if i not in icu.row_ids(old))
-    e, was = c.bank[new], c.bank[exercise]
-    last = {i for d in c.last["days"] for i in icu.row_ids(d)} if c.last else set()
-    same = e["pattern"] == was["pattern"] and e.get("area") == was.get("area")
-    return dict(title=e["name"], summary=solo_week.amount(e), same=same,
-                note="You did this last week." if new in last else "")
 
 
 def first_planned(c, plan, old, profile):
@@ -728,4 +741,5 @@ def push(body, today):
 
 ROUTES = {"/api/start": start, "/api/rides": rides, "/api/review": review, "/api/choices": choices,
           "/api/draft": draft, "/api/week": week, "/api/swaps": swaps, "/api/kinds": kinds, "/api/moves": moves,
+          "/api/addons": addons, "/api/exercises": exercises,
           "/api/save": save, "/api/saved": saved, "/api/push": push}

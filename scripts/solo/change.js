@@ -2,18 +2,21 @@
 // week both work this way. They differ in where they keep things and what they ask the server.
 import { render, run, toast } from "./app.js";
 import { second } from "./dom.js";
+import { exerciseTools } from "./exercises.js";
 import { optionsBox } from "./options.js";
 import { pickerBox } from "./picker.js";
 import { S } from "./state.js";
 
-/** `at()` holds the open day and the open list (`open`, `box`). `load(kind, day, exercise)` gets a
- *  list's options, for the kinds "swap", "move" and "kind" (anything the day could hold). `put(rows)` changes the week and returns how many
- *  warnings that adds, and `takeBack()` undoes it. `reveal(day)` makes sure a day can be seen. */
+/** `at()` holds the open day and the open list (`open`, `box`). `load(kind, day, more)` gets a
+ *  list's options, for the kinds "swap", "move", "kind" (anything the day could hold), "addon" and
+ *  "exercise" (one to add). `more` is what the request says besides the day. An open list's
+ *  `item` is the Exercise to swap, or the block to add one to. `put(rows)` changes the week and
+ *  returns how many warnings that adds, and `takeBack()` undoes it. `reveal(day)` makes sure a day can be seen. */
 export function changer({ at, load, put, takeBack, reveal = () => {} }) {
-  const opener = (kind, day, exercise) => [kind, day, exercise].filter(Boolean).join("-");
-  const isOpen = (kind, day, exercise) => {
+  const opener = (kind, day, item) => [kind, day, item].filter(Boolean).join("-");
+  const isOpen = (kind, day, item) => {
     const { box } = at();
-    return box?.kind === kind && box.day === day && box.exercise === exercise;
+    return box?.kind === kind && box.day === day && box.item === item;
   };
   const show = (day) => Object.assign(at(), { open: day, box: null });
 
@@ -32,18 +35,18 @@ export function changer({ at, load, put, takeBack, reveal = () => {} }) {
     el.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
   }
 
-  function openBox(kind, day, exercise) {
+  function openBox(kind, day, item) {
     toast();
-    if (isOpen(kind, day, exercise)) { closeBox(kind, day, exercise); return; }
+    if (isOpen(kind, day, item)) { closeBox(kind, day, item); return; }
     run(async () => {
-      const options = await load(kind, day, exercise);
-      Object.assign(at(), { open: day, box: { kind, day, exercise, options } });
+      const options = await load(kind, day, item ? { [kind === "exercise" ? "block" : "exercise"]: item } : {});
+      Object.assign(at(), { open: day, box: { kind, day, item, options } });
     }, "#box-title");
   }
 
-  function closeBox(kind, day, exercise) {
+  function closeBox(kind, day, item) {
     at().box = null;
-    render(`#${opener(kind, day, exercise)}`);
+    render(`#${opener(kind, day, item)}`);
   }
 
   /** "Choose something else", below the swaps: the picker opens under its button. */
@@ -59,9 +62,10 @@ export function changer({ at, load, put, takeBack, reveal = () => {} }) {
       picker ? pickerBox({ picker, day: d.name, choose }) : null];
   }
 
-  function change(rows, said, day) {
+  /** Put `rows` in the week and say so. `focus` finds where the person goes on, if not at the day. */
+  function change(rows, said, day, focus) {
     let added = 0;
-    run(async () => { added = await put(rows); }, `#day-${day}`).then(() => {
+    run(async () => { added = await put(rows); }, focus || `#day-${day}`).then(() => {
       if (!S.error) toast(`${said}${added ? ` This gives ${added === 1 ? "a warning" : `${added} warnings`}.` : ""}`, undo);
     });
   }
@@ -73,8 +77,8 @@ export function changer({ at, load, put, takeBack, reveal = () => {} }) {
   }
 
   /** What a button that opens a list needs, besides its text. */
-  const opens = (kind, day, exercise) => [() => openBox(kind, day, exercise),
-    { id: opener(kind, day, exercise), "aria-expanded": String(isOpen(kind, day, exercise)) }];
+  const opens = (kind, day, item) => [() => openBox(kind, day, item),
+    { id: opener(kind, day, item), "aria-expanded": String(isOpen(kind, day, item)) }];
   const openButton = (text, kind, day) => second(text, ...opens(kind, day));
 
   /** The list that's open for a day's Session, if one is. */
@@ -90,8 +94,24 @@ export function changer({ at, load, put, takeBack, reveal = () => {} }) {
       choose: (o) => { at().open = o.day; change(o.rows, o.said, o.day); },
       close: () => closeBox("move", d.day), closeText: `Keep it on ${d.name}`,
     });
+    if (isOpen("addon", d.day)) return optionsBox({
+      heading: `Add an Add-on to ${d.name}`,
+      text: at().box.options.length ? "A few exercises, done straight after the Session. You can change them once they're in." : "There are no exercises for it that you have what you need for.",
+      options: at().box.options,
+      choose: (o) => change([o.row], `${d.name} has a ${o.title.toLowerCase()} Add-on now.`, d.day),
+      close: () => closeBox("addon", d.day), closeText: "No Add-on",
+    });
     return null;
   }
 
-  return { isOpen, toggle, jump, openBox, closeBox, change, opens, openButton, lists };
+  /** The button to add an Add-on to a day, or to remove the one it has. */
+  function addonButton(d) {
+    if (d.edits.canAdd) return openButton("Add an Add-on", "addon", d.day);
+    const { withoutAddon } = d.edits;
+    return withoutAddon ? second("Remove the Add-on", () => change([withoutAddon], `${d.name} has no Add-on now.`, d.day), { id: `addon-${d.day}` }) : null;
+  }
+
+  const edit = { isOpen, toggle, jump, openBox, closeBox, change, opens, openButton, lists, addonButton, options: () => at().box.options };
+  edit.tools = (d) => exerciseTools(d, edit);
+  return edit;
 }

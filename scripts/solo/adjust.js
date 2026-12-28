@@ -59,8 +59,8 @@ export async function discardNow() {
   S.now = await openNow();
 }
 
-/** The options for a day: "swaps" or "moves". */
-export const optionsFor = async (kind, day) => (await ask(`/api/adjust/${kind}`, request({ day }))).options;
+/** The options for a day, such as "swaps" or "moves". `more` is what else the request says. */
+export const optionsFor = async (kind, day, more) => (await ask(`/api/adjust/${kind}`, request({ day, ...more }))).options;
 
 export const fromDay = () => from;
 

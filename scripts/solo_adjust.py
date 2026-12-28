@@ -97,6 +97,12 @@ class Adjustment:
                 continue
             origin = next((w["day"] for w, _ in pairs if w is not was and w["workouts"] and content(w) == content(new)), None)
             title = solo_week.day_title
+            edited = exercise_changes(was, new, self.bank)
+            if edited:  # the same Session, with other Exercises or another Add-on
+                text, log = edited
+                out.append(dict(day=day, days=[day], text=f"{DAY_NAMES[day]}: {title(new, self.bank)}, {text}",
+                                log=f"{session_text(new, self.bank)}, {log}"))
+                continue
             out.append(dict(day=day, days=[day], text=f"{DAY_NAMES[day]}: {title(was, self.bank)} becomes {title(new, self.bank)}",
                             log=f"{row_text(was)} → {row_text(new)}{addon_text(was, new)}"
                                 + (f", moved from {origin}" if origin else "")))
@@ -182,6 +188,8 @@ class Adjustment:
                          rest=solo_week.row_out(rest) if can and not rests(d) else None,
                          swapTo=self.alternative(d) if can else None,
                          askIll=can and rests(d) and not rests(was), ill=d["day"] in ill)
+            if can:
+                shown["edits"] = solo_week.edits(d, self.bank, self.profile)
             if d["done"]:
                 shown["summary"] = ". ".join(filter(None, [shown["summary"], done_words(d["done"])]))
         own = [dict(text=solo_week.words(w, self.bank), days=solo_week.problem_days(w), error=False)
@@ -215,8 +223,45 @@ def row_text(d):
     return planner.plan_cells(d)[3] + (f" @{d['place']}" if d["place"] else "")
 
 
+def session_text(d, bank):
+    """row_text, with what a composed Session is instead of all its Exercises."""
+    whole = [i for i in d["workouts"] if not icu.is_exercise(bank.get(i, {}))]
+    if len(whole) == len(d["workouts"]):
+        return row_text(d)
+    kinds = [("Mobility" if g.mobility else "Strength") for g in solo_week.day_groups(d, bank) if isinstance(g, icu.Block)]
+    return ", ".join(whole + kinds) + (f" @{d['place']}" if d["place"] else "")
+
+
+def exercise_changes(was, new, bank):
+    """How a day differs when it's still the same Session, as (plain words, the same for the log),
+    or None when it's another one: "with Push-up instead of Bench press, without the Add-on"."""
+    def whole(d):
+        return d["session"], d["place"], d["extend"] or None, [i for i in d["workouts"] if not icu.is_exercise(bank.get(i, {}))]
+    if whole(was) != whole(new) or was["workouts"] and not set(was["workouts"]) & set(new["workouts"]):
+        return None
+
+    def name(i):
+        return bank[i]["name"] if i in bank else i
+    text, log = [], []
+    for field in ("workouts", "addon"):
+        out, into = ([i for i in a[field] if i not in b[field]] for a, b in ((was, new), (new, was)))
+        if field == "addon" and bool(was["addon"]) != bool(new["addon"]):
+            kind = solo_week.addon_kind(solo_week.addon_exercises(new, bank)).lower()
+            text.append(f"with a {kind} Add-on" if new["addon"] else "without the Add-on")
+            log.append(addon_text(was, new).removeprefix(", "))
+        elif out or into:
+            for said, called in ((text, name), (log, str)):
+                said.append(" ".join(filter(None, [
+                    f"with {listed(map(called, into))}" if into else "",
+                    f"{'instead of' if into else 'without'} {listed(map(called, out))}" if out else ""])))
+        elif was[field] != new[field]:
+            text.append("in another order")
+            log.append("in another order")
+    return ", ".join(text), ", ".join(log)
+
+
 def addon_text(was, new):
-    if was["addon"] == new["addon"] or rests(new):
+    if was["addon"] == new["addon"] or rests(new) and not rests(was):
         return ""
     return f", with the Add-on {', '.join(new['addon'])}" if new["addon"] else ", without the Add-on"
 
@@ -257,12 +302,35 @@ def around(a, was):
 
 
 def swaps(body, today):
-    """What could replace a day's Session, best fit first, as at the Check-in."""
-    a = Adjustment(body, today)
+    """What could replace a day's Session, or one Exercise in it, best fit first, as at the Check-in."""
+    a, exercise = Adjustment(body, today), solo_week.exercise_of(body)
     was = a.day(body)
     old, plan, state, records = around(a, was)
-    options = planner.swaps(plan, old["day"], a.profile, icu.load_bank(), state, records)
-    return dict(options=same_elsewhere(a, was) + solo_week.swap_options(options, old, a.bank, a.profile, a.level, a.new_warnings))
+    options = planner.swaps(plan, old["day"], a.profile, icu.load_bank(), state, records, exercise)
+    about = a.bank, a.profile, a.level, a.new_warnings
+    if exercise is not None:
+        return dict(options=solo_week.exercise_swaps(options, old, exercise, *about, last_days(records)))
+    return dict(options=same_elsewhere(a, was) + solo_week.swap_options(options, old, *about))
+
+
+def last_days(records):
+    return records[-1]["days"] if records else []
+
+
+def addons(body, today):
+    """The Add-ons a day could have, as at the Check-in."""
+    a = Adjustment(body, today)
+    old, plan, state, records = around(a, a.day(body))
+    options = planner.addons(plan, old["day"], a.profile, icu.load_bank(), state, records)
+    return dict(options=solo_week.addon_options(options, a.bank, a.level, a.new_warnings))
+
+
+def exercises(body, today):
+    """The Exercises that could join one block of a day, as at the Check-in."""
+    a, block = Adjustment(body, today), solo_week.block_of(body)
+    old, plan, state, records = around(a, a.day(body))
+    options = planner.additions(plan, old["day"], *block, a.profile, icu.load_bank(), state, records)
+    return dict(options=solo_week.exercise_options(options, a.bank, a.new_warnings, last_days(records)))
 
 
 def kinds(body, today):
@@ -318,4 +386,5 @@ def save(body, today):
 
 
 ROUTES = {"/api/adjust/open": open_week, "/api/adjust/week": week, "/api/adjust/swaps": swaps,
-          "/api/adjust/kinds": kinds, "/api/adjust/moves": moves, "/api/adjust/save": save}
+          "/api/adjust/kinds": kinds, "/api/adjust/moves": moves,
+          "/api/adjust/addons": addons, "/api/adjust/exercises": exercises, "/api/adjust/save": save}

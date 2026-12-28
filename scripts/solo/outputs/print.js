@@ -26,9 +26,9 @@ function pages(view) {
       h("tbody", null, view.days.map((d) => h("tr", null,
         h("th", { scope: "row" }, d.name, h("br"), d.dateText),
         h("td", null, planned(d) ? d.title : ""),
-        h("td", null, planned(d) ? [d.summary, d.place ? h("div", null, `Place: ${d.place}`) : null] : ""),
+        h("td", null, planned(d) || d.summary ? [d.summary, d.place ? h("div", null, `Place: ${d.place}`) : null] : ""),
         h("td"))))),
-    h("div", { class: "sessions" }, view.days.filter((d) => planned(d) && d.look !== "rest").map((d) => h("section", null,
+    h("div", { class: "sessions" }, view.days.filter((d) => d.parts.length || (planned(d) && d.look !== "rest")).map((d) => h("section", null,
       h("h2", null, `${d.name}: ${d.title}`), h("p", { class: "sum" }, d.summary), instructions(d)))),
   ];
 }

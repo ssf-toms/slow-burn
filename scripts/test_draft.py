@@ -775,6 +775,136 @@ class FreeChoice(Drafting):
                 self.assertEqual(repr(plan), before)
 
 
+class EditingExercises(Drafting):
+    """Add-ons and single Exercises that come and go, wherever the athlete wants them."""
+    def ask(self, what, plan, day, *more, profile=None, records=()):
+        profile = profile or rider()
+        state = planner.read_state(list(records), profile, self.bank)
+        return what(plan, day, *more, profile, self.bank, state, list(records))
+
+    def patterns(self, ids):
+        return [self.bank[i]["pattern"] for i in ids]
+
+    def with_day(self, plan, row):
+        return dict(plan, days=[row if d["day"] == row["day"] else d for d in plan["days"]])
+
+    def test_either_kind_of_add_on_after_a_hard_ride_and_only_strength_warns(self):
+        plan = self.draft(rider())
+        before = repr(plan)
+        strength, mobility = self.ask(planner.addons, plan, "Tue")
+        self.assertEqual((strength["kind"], mobility["kind"]), ("strength", "mobility"))
+        self.assertEqual(strength["warnings"], ["a strength Add-on after a Quality Session"])
+        self.assertEqual(mobility["warnings"], [])
+        for o in (strength, mobility):
+            self.assertEqual(o["row"]["workouts"], self.day(plan, "Tue")["workouts"])
+            self.assertIn(len(o["row"]["addon"]), (2, 3))
+        self.assertEqual(set(self.patterns(mobility["row"]["addon"])), {"mobility"})
+        self.assertNotIn("mobility", self.patterns(strength["row"]["addon"]))
+        self.assertEqual(repr(plan), before)
+
+    def test_an_add_on_starts_with_what_the_week_lacks(self):
+        profile = with_cells(rider(), Mon="Recovery: mobility", Wed="Endurance: ride")
+        plan = self.draft(profile)
+        self.day(plan, "Thu")["addon"] = ["kb-goblet-squat", "kb-swing", "push-up"]
+        strength = self.ask(planner.addons, plan, "Sat", profile=profile)[0]
+        self.assertEqual(set(self.patterns(strength["row"]["addon"])), {"pull", "carry", "core"})
+        for d in plan["days"]:
+            if d["session"] == "Recovery":
+                d["workouts"] = ["hip-90-90", "cat-cow", "calf-stretch"]
+        mobility = self.ask(planner.addons, plan, "Sat", profile=profile)[1]
+        self.assertEqual({self.bank[i]["area"] for i in mobility["row"]["addon"][:2]}, {"hamstrings", "shoulders"})
+
+    def test_an_add_on_has_nothing_the_session_already_has(self):
+        plan = self.draft(rider())
+        for day in ("Mon", "Fri"):
+            for o in self.ask(planner.addons, plan, day):
+                self.assertFalse(set(o["row"]["addon"]) & set(o["row"]["workouts"]))
+
+    def test_only_a_tiered_kind_is_offered_and_only_where_one_can_go(self):
+        plan, profile = self.draft(rider()), rider()
+        self.assertEqual(self.ask(planner.addons, plan, "Wed"), [])  # it has one
+        rest = dict(self.day(plan, "Sun"), workouts=[])
+        self.assertEqual(self.ask(planner.addons, self.with_day(plan, rest), "Sun"), [])
+        del profile["tiers"]["strength"]
+        self.assertEqual([o["kind"] for o in self.ask(planner.addons, plan, "Tue", profile=profile)], ["mobility"])
+        profile["avoid"] = [i for i, w in self.bank.items() if icu.is_mobility(w)]
+        self.assertEqual(self.ask(planner.addons, plan, "Tue", profile=profile), [])
+
+    def test_a_strength_add_on_on_a_walk_day_is_one_more_training_day(self):
+        plan = self.draft(with_cells(rider(), Sun="Recovery: walk"))
+        strength, mobility = self.ask(planner.addons, plan, "Sun")
+        self.assertEqual(mobility["warnings"], [])
+        self.assertIn("6 training days: a Normal week has 5 for this profile", strength["warnings"])
+
+    def test_the_exercises_to_add_begin_with_a_pattern_the_week_lacks(self):
+        profile = with_cells(rider(), Wed="Endurance: ride")
+        plan = self.draft(profile)
+        mon = self.day(plan, "Mon")
+        mon["workouts"] = [i for i in mon["workouts"] if self.bank[i]["pattern"] != "carry"]
+        options = self.ask(planner.additions, plan, "Mon", "workouts", "strength", profile=profile)
+        new = [o["row"]["workouts"][-1] for o in options]
+        self.assertEqual(options[0]["row"]["workouts"][:-1], mon["workouts"])
+        self.assertEqual(self.patterns(new)[0], "carry")
+        self.assertEqual({o["lacking"] for o, p in zip(options, self.patterns(new)) if p == "carry"}, {True})
+        self.assertFalse(any(o["lacking"] for o, p in zip(options, self.patterns(new)) if p != "carry"))
+        self.assertFalse(set(new) & set(mon["workouts"]))
+        self.assertNotIn("mobility", self.patterns(new))
+        firsts = [p for o, p in zip(options, self.patterns(new)) if o["first"]]
+        self.assertEqual(sorted(firsts), sorted(icu.STRENGTH_PATTERNS))  # one of each to begin with
+
+    def test_a_mobility_exercise_joins_the_mobility_and_not_the_strength_after_it(self):
+        plan = self.draft(rider())
+        mon = self.day(plan, "Mon")
+        n = sum(icu.is_mobility(self.bank[i]) for i in mon["workouts"])
+        row = self.ask(planner.additions, plan, "Mon", "workouts", "mobility")[0]["row"]
+        self.assertTrue(icu.is_mobility(self.bank[row["workouts"][n]]))
+        self.assertEqual(row["workouts"][:n] + row["workouts"][n + 1:], mon["workouts"])
+
+    def test_only_a_composed_block_takes_another_exercise(self):
+        plan = self.draft(rider())
+        for day, field, kind in (("Tue", "workouts", "strength"), ("Tue", "addon", "strength"), ("Wed", "addon", "mobility"),
+                                 ("Wed", "done", "strength")):
+            with self.subTest(day=day, field=field), self.assertRaises(icu.PlanError):
+                self.ask(planner.additions, plan, day, field, kind)
+
+    def test_the_last_exercise_of_an_add_on_takes_the_add_on_with_it(self):
+        row = self.day(self.draft(rider()), "Wed")
+        for i in list(row["addon"]):
+            row = planner.without(row, self.bank, i)
+        self.assertEqual((row["addon"], row["workouts"] != []), ([], True))
+        self.assertIn("You removed the Add-on.", row["reason"])
+        self.assertNotIn("Add-on for", row["reason"])
+
+    def test_a_sessions_last_exercise_stays(self):
+        mon = self.day(self.draft(rider()), "Mon")
+        mobility = [i for i in mon["workouts"] if icu.is_mobility(self.bank[i])]
+        strength = [i for i in mon["workouts"] if i not in mobility]
+        row = mon
+        for i in mobility + strength[:-1]:  # mobility can go from a Strength Session altogether
+            row = planner.without(row, self.bank, i)
+        self.assertEqual(row["workouts"], strength[-1:])
+        self.assertIsNone(planner.without(row, self.bank, strength[-1]))
+        both = dict(mon, workouts=[mobility[0], strength[0]])  # mobility alone is no Strength Session
+        self.assertIsNone(planner.without(both, self.bank, strength[0]))
+
+    def test_a_change_and_its_opposite_leave_no_trace_in_the_reason(self):
+        plan = self.draft(rider())
+        tue = self.day(plan, "Tue")
+        added = self.ask(planner.addons, plan, "Tue")[1]["row"]
+        self.assertIn("You added a mobility Add-on for ", added["reason"])
+        self.assertEqual(planner.without(added, self.bank)["reason"], tue["reason"])
+        fewer = planner.without(added, self.bank, added["addon"][0])
+        self.assertIn(" from the Add-on.", fewer["reason"])
+        self.assertEqual(planner.without(fewer, self.bank)["reason"], tue["reason"])
+        wed = self.day(plan, "Wed")
+        more = self.ask(planner.additions, plan, "Wed", "addon", "strength")[0]["row"]
+        self.assertIn(f"You added {self.bank[more['addon'][-1]]['name']} to the Add-on.", more["reason"])
+        self.assertEqual(planner.without(more, self.bank, more["addon"][-1])["reason"], wed["reason"])
+        gone = planner.without(more, self.bank)["reason"]
+        self.assertTrue(gone.endswith("You removed the Add-on."))
+        self.assertNotIn("You added", gone)
+
+
 class Moving(Drafting):
     def move(self, plan, day, to, profile=None):
         moved = planner.move(plan, day, to, profile or rider(), self.bank)

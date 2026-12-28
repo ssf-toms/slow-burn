@@ -3,13 +3,12 @@ import { go } from "../app.js";
 import { ask } from "../api.js";
 import { changer } from "../change.js";
 import { burn, dayCard, instructions, warningsNote } from "../day.js";
-import { button, h, hidden, link, listed, note, second, title } from "../dom.js";
-import { optionsBox } from "../options.js";
+import { button, h, link, listed, note, second, title } from "../dom.js";
 import { S, changeWeek, request } from "../state.js";
 
 const edit = changer({
   at: () => S,
-  load: async (kind, day, exercise) => (await ask(`/api/${kind}s`, request({ day, ...(exercise ? { exercise } : {}) }))).options,
+  load: async (kind, day, more) => (await ask(`/api/${kind}s`, request({ day, ...more }))).options,
   put: changeWeek,
   takeBack: () => Object.assign(S, S.undo, { undo: null, box: null }),
 });
@@ -42,24 +41,11 @@ function dayBody(d) {
   if (S.saved) return instructions(d);
   const empty = d.look === "gap";
   return [
-    instructions(d, (part, exercise) => exerciseSwap(d, part, exercise)),
+    instructions(d, edit.tools(d)),
     h("div", { class: "acts" },
       edit.openButton(empty ? `Choose something for ${d.name}` : `Swap ${d.name}'s Session`, "swap", d.day),
-      empty || d.look === "rest" ? null : edit.openButton("Move it to another day", "move", d.day)),
+      empty || d.look === "rest" ? null : edit.openButton("Move it to another day", "move", d.day),
+      edit.addonButton(d)),
     edit.lists(d, empty, "Leave it empty for now"),
-  ];
-}
-
-/** The Swap button of one exercise, and its list when it's open. */
-function exerciseSwap(d, part, exercise) {
-  return [
-    link(["Swap", hidden(` ${exercise.name}`)], ...edit.opens("swap", d.day, exercise.id)),
-    edit.isOpen("swap", d.day, exercise.id) ? optionsBox({
-      heading: `Instead of ${exercise.name}`,
-      text: part.mobility ? "Other gentle exercises you have what you need for:" : `These are also ${exercise.pattern} exercises (${exercise.about}), and you have what they need:`,
-      options: S.box.options.filter((o) => o.same), more: S.box.options.filter((o) => !o.same),
-      choose: (o) => edit.change([o.row], `${exercise.name} is now: ${o.title}.`, d.day),
-      close: () => edit.closeBox("swap", d.day, exercise.id), closeText: `Keep ${exercise.name}`,
-    }) : null,
   ];
 }

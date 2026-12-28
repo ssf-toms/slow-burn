@@ -259,7 +259,7 @@ The Core `pt` Workout (`kind: pt`, `sport: pt`) is retired too, with the `pt` ti
 
    It's one activity, so the last isn't a Pairing.
 
-   **Mobility Add-on:** 2–3 mobility Exercises straight after a Session, and only when the athlete chooses it: never plan or suggest one unasked. `push-week` rejects one outside 2–4. Its Exercises count toward the week's areas like any others, whatever Session it follows, and the day stays a Recovery Day if it was one.
+   **Mobility Add-on:** 2–3 mobility Exercises straight after a Session, one from each area in turn, starting with the areas the week lacks, and only when the athlete chooses it: never plan or suggest one unasked. `push-week` rejects one outside 2–4. Its Exercises count toward the week's areas like any others, whatever Session it follows, and the day stays a Recovery Day if it was one.
 
    **Dose:** composed mobility is 2 rounds at every Level, Light, Normal and Push alike: mobility Exercises are held for time or done as slow reps, for maintenance, so the Level changes the strength rounds and the training days, never the mobility. `push-week` pushes a composed block as one note, "Mobility (2 rounds)", or "Add-on (2 rounds)" for an Add-on, moving slowly between the holds.
 
@@ -269,3 +269,4 @@ The Core `pt` Workout (`kind: pt`, `sport: pt`) is retired too, with the `pt` ti
    - **Never offered:** a Workout or Exercise no Place has the Equipment for, an Exercise on the `avoid` list, or an activity that isn't tiered, except a walk. When the day's own Place can't hold it, another Place that can is used.
    - **Warned about, never blocked:** a Ladder step above the current one, and whatever the week checks find.
    - **The day's Add-on** stays, unless the day becomes a Rest day, the new Place lacks its Equipment, or the new Session has one of its Exercises.
+   - **Add-ons and Exercises:** the athlete can add an Add-on after any Session, of either kind that's tiered, and remove it again. It's composed by rule 6 or 9 from what the day's Place has, without the Exercises the Session has already. In an Add-on, and in a composed Strength or Mobility Session, single Exercises can be swapped, added and removed. The Exercises to add start with the patterns (areas for mobility) the week lacks. A size outside rules 6 and 9 is only a warning. Removing an Add-on's last Exercise removes the Add-on. A Session's last Exercise stays, and so does a Strength Session's last strength one: swap it, or change the day.

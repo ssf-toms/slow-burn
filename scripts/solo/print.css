@@ -2,7 +2,7 @@
 #print { display: none; }
 @page { margin: 14mm; }
 @media print {
-  .on-paper .screen, .on-paper dialog { display: none; }
+  .on-paper .screen, .on-paper #toast, .on-paper dialog { display: none; }
   .on-paper body { background: none; color: #000; font-size: 11pt; line-height: 1.4; }
   .on-paper #print { display: block; }
   #print h1 { font-size: 22pt; }

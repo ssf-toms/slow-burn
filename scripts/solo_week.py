@@ -7,6 +7,9 @@ rows the page sends back. No web code, and no rules of its own: those are in pla
   state_before(...), steps_before(...)   the Ladder steps a saved week was planned from
   swap_options(...), move_options(...)   what a day could change to, for the page's lists
   kind_options(...)                      anything a day could hold, for "Choose something else"
+  addon_options(...), exercise_options(...), exercise_swaps(...)
+                                         an Add-on or single Exercises to put in a day
+  edits(d, bank, profile)                what can come out of a day, or be added
   read_rows(rows, start, bank, ...)      the page's rows as planner.py has them, checked
   words(text, bank)                      a sentence from planner.py or icu.py in plain words
 
@@ -101,6 +104,8 @@ def _patterns_missed(_name, patterns):
         "{} exercise ({})".format(*PATTERNS[p]) if p in PATTERNS else p for p in patterns.split(", ")) + "."
 
 
+BLOCK_NAMES = {"Strength block": "A strength Session", "Mobility block": "A mobility Session", "Add-on": "An Add-on",
+               "Mobility block after a mobility Workout": "The mobility after a whole routine"}
 # Each warning of icu.plan_problems and icu.week_warnings that would read badly as it is.
 WORDING = [(re.compile(pattern, re.S), say) for pattern, say in (
     (r"Quality Sessions on consecutive days: (\w+) and (\w+)", lambda name, a, b:
@@ -136,6 +141,8 @@ WORDING = [(re.compile(pattern, re.S), say) for pattern, say in (
         f"{name(i)} is {NUMBERS[int(n)]} step{'' if n == '1' else 's'} above yours, so it may be too hard for now."),
     (r"a strength Add-on after a Quality Session", lambda name:
         "Strength exercises after a hard Session make a hard day harder."),
+    (r"an? (.+) needs (\d+)–(\d+) Exercises, has (\d+)", lambda name, what, lo, hi, n:
+        f"{BLOCK_NAMES.get(what, what)} usually has {lo} to {hi} exercises. This one has {n}."),
     (r"an Add-on on a Rest day.*", lambda name: "A Rest day has nothing after it."),
     (r"an Add-on is all strength or all mobility.*", lambda name: "An Add-on is either strength or mobility, not both."),
     (r"no (\S+) (?:Workout|Exercise) fits.*?: they need (.+)", lambda name, sport, needs:
@@ -234,8 +241,9 @@ def other_minutes(w):
 def day_summary(d, bank, level):
     """The line under a day's title."""
     session, addon = day_minutes(d, bank, level)
+    after = f"about {addon} min of {addon_kind(addon_exercises(d, bank)).lower()}" if addon else ""
     if not d["workouts"]:
-        return "A full day off" if d["session"] == "Recovery" else ""
+        return after.capitalize() or ("A full day off" if d["session"] == "Recovery" else "")
     groups = day_groups(d, bank)
     blocks = [g for g in groups if isinstance(g, icu.Block)]
     parts = []
@@ -247,8 +255,8 @@ def day_summary(d, bank, level):
         parts.append(f"about {session} min")
     elif session:
         parts.append(f"{session} min{', easy' if d['session'] == 'Endurance' else ''}")
-    if addon:
-        parts.append(f"plus about {addon} min of {addon_kind(addon_exercises(d, bank)).lower()}")
+    if after:
+        parts.append(f"plus {after}")
     return ", ".join(parts)
 
 
@@ -323,7 +331,9 @@ def amount(e):
 
 
 def exercises_part(exercises, rounds, field, title=None):
+    """`block` names it when the page asks what could be added to it."""
     return dict(type="exercises", title=title, field=field, rounds=rounds, mobility=icu.all_mobility(exercises),
+                block=f"{field}-{icu.MOBILITY if icu.all_mobility(exercises) else 'strength'}",
                 exercises=[dict(id=e["id"], name=e["name"], amount=amount(e), cue=e["cue"],
                             pattern=PATTERNS[e["pattern"]][0], about=PATTERNS[e["pattern"]][1]) for e in exercises])
 
@@ -349,7 +359,8 @@ def day_parts(d, bank, profile, level):
             parts.append(dict(type="ride", groups=ride_steps(text, profile)))
     addon = addon_exercises(d, bank)
     if addon:
-        parts.append(exercises_part(addon, icu.rounds_of(addon, level), "addon", f"Straight after: {addon_kind(addon)} Add-on"))
+        parts.append(exercises_part(addon, icu.rounds_of(addon, level), "addon",
+                                    ("Straight after: " if d["workouts"] else "") + f"{addon_kind(addon)} Add-on"))
     return parts
 
 
@@ -516,6 +527,74 @@ def kind_view(o, old, bank, profile, level):
     place = f"Place: {row['place'] or next(iter(icu.places(profile)))}." if first and row["place"] != old["place"] else ""
     return dict(label=label, group=group, title=title, summary=view["summary"], about=about,
                 note=" ".join(filter(None, [place, o["note"]])))
+
+
+def edits(d, bank, profile):
+    """What the page's buttons do to a day besides swapping and moving it: `without`, the row
+    without each of its Exercises (None when it has to stay), `withoutAddon`, or None when there's
+    none, and `canAdd`, whether it can have an Add-on."""
+    exercises = [i for i in icu.row_ids(d) if i in bank and icu.is_exercise(bank[i])]
+
+    def out(row):
+        return row_out(row) if row else None
+    return dict(without={i: out(planner.without(d, bank, i)) for i in exercises}, withoutAddon=out(planner.without(d, bank)),
+                canAdd=bool(d["workouts"] and not d["addon"] and set(planner.ADD_ONS) & set(profile.get("tiers") or {})))
+
+
+def addon_options(options, bank, level, new_warnings):
+    """planner.addons' options, as the page shows them."""
+    out = []
+    for o in options:
+        exercises = [bank[i] for i in o["row"]["addon"]]
+        out.append(dict(title=o["kind"].capitalize(), note="", row=row_out(o["row"]), warnings=said_warnings(o, bank, new_warnings),
+                        summary=f"{', '.join(e['name'] for e in exercises)}, about {block_minutes(exercises, level)} min"))
+    return out
+
+
+def exercise_options(options, bank, new_warnings, last):
+    """planner.additions' options, as the page shows them. `last` is the last week's days."""
+    done, out = {i for d in last for i in icu.row_ids(d)}, []
+    for o in options:
+        e = bank[o["id"]]
+        what = f"For the {e['area']}" if e.get("area") else PATTERNS[e["pattern"]][0].capitalize()
+        lacking = f"This week has nothing for the {e['area']} yet." if e.get("area") else \
+            f"This week has no {PATTERNS[e['pattern']][0]} exercise yet."
+        out.append(dict(title=o["label"], summary=f"{what}. {amount(e)}", same=o["first"], row=row_out(o["row"]),
+                        note=" ".join(filter(None, [lacking if o["lacking"] else "", last_week_note(o["id"], done)])),
+                        warnings=said_warnings(o, bank, new_warnings)))
+    return out
+
+
+def exercise_swaps(options, old, exercise, bank, profile, level, new_warnings, last):
+    """planner.swaps' options for one Exercise of the day `old`, as the page shows them."""
+    done, was = {i for d in last for i in icu.row_ids(d)}, bank[exercise]
+
+    def show(o):
+        new = next(i for i in icu.row_ids(o["row"]) if i not in icu.row_ids(old))
+        e = bank[new]
+        same = e["pattern"] == was["pattern"] and e.get("area") == was.get("area")
+        return dict(title=e["name"], summary=amount(e), same=same, note=last_week_note(new, done)), o["row"]
+    return swap_options(options, old, bank, profile, level, new_warnings, show)
+
+
+def last_week_note(exercise, done):
+    return "You did this last week." if exercise in done else ""
+
+
+def exercise_of(body):
+    """The Exercise a swap is about, or None when it's about the whole Session."""
+    exercise = body.get("exercise")
+    if exercise is not None and not isinstance(exercise, str):
+        raise icu.PlanError("The page asked about an Exercise that can't be read. Reload it.")
+    return exercise
+
+
+def block_of(body):
+    """(field, kind) of the block of Exercises a request names, as `exercises_part` gave it."""
+    m = re.fullmatch(r"(workouts|addon)-(strength|mobility)", str(body.get("block")))
+    if not m:
+        raise icu.PlanError("The page asked about exercises that can't be read. Reload it.")
+    return m.groups()
 
 
 def swap_view(label, row, old, bank, profile, level):

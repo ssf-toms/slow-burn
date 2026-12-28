@@ -69,7 +69,7 @@ Why this Level, what life looks like this week, any Load Warning and how it was 
   - `✗` missed
   - `↔ run` an Endurance Session swapped for its Alternative, naming the sport (`↔ run`, `↔ swim`, `↔ ride`)
 
-**Adjustments.** One dated line per change. The Plan table is edited to match, so it always shows the current plan, and this list records every change. When a day becomes rest because of illness, end its line with `→ rest (ill)`: the solo page reads it, so it can warn when the first day back is a hard one.
+**Adjustments.** One dated line per change. The Plan table is edited to match, so it always shows the current plan, and this list records every change. A day that keeps its Session but gets other Exercises says only that: `end-ride-60, with push-up instead of band-row` or `th-2, with the Add-on cat-cow, open-book`. When a day becomes rest because of illness, end its line with `→ rest (ill)`: the solo page reads it, so it can warn when the first day back is a hard one.
 
 **Review.** Filled at the next Check-in:
 - rides come from intervals.icu (completion and time), or are what you report when it isn't connected;
