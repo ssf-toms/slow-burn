@@ -37,10 +37,10 @@ export function exerciseTools(d, edit) {
     });
   }
 
-  /** Below a list of Exercises: the button to add one, and its list when it's open. A Rest day's
-   *  Add-on shouldn't be there, so it can only lose some. */
+  /** Below a list of Exercises: the button to add one, and its list when it's open. The
+   *  server says whether the day's Exercises can be joined by another. */
   function block(p) {
-    if (!d.row.workouts.length) return null;
+    if (!d.edits.canAddExercises) return null;
     const to = p.field === "addon" ? "the Add-on" : p.mobility ? "the mobility exercises" : "the strength exercises";
     if (!edit.isOpen("exercise", d.day, p.block)) return addLink(p, to);
     const options = edit.options();

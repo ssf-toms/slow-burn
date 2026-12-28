@@ -12,6 +12,8 @@ import { S } from "./state.js";
  *  "exercise" (one to add). `more` is what the request says besides the day. An open list's
  *  `item` is the Exercise to swap, or the block to add one to. `put(rows)` changes the week and
  *  returns how many warnings that adds, and `takeBack()` undoes it. `reveal(day)` makes sure a day can be seen. */
+const ITEM = { swap: "exercise", exercise: "block" };  // what the request calls an open list's `item`
+
 export function changer({ at, load, put, takeBack, reveal = () => {} }) {
   const opener = (kind, day, item) => [kind, day, item].filter(Boolean).join("-");
   const isOpen = (kind, day, item) => {
@@ -39,7 +41,7 @@ export function changer({ at, load, put, takeBack, reveal = () => {} }) {
     toast();
     if (isOpen(kind, day, item)) { closeBox(kind, day, item); return; }
     run(async () => {
-      const options = await load(kind, day, item ? { [kind === "exercise" ? "block" : "exercise"]: item } : {});
+      const options = await load(kind, day, item ? { [ITEM[kind]]: item } : {});
       Object.assign(at(), { open: day, box: { kind, day, item, options } });
     }, "#box-title");
   }

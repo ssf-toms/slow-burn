@@ -648,7 +648,7 @@ def addon_problems(d, bank):
     if d["session"] == "Quality" and has_strength_addon(d, bank):
         problems.append(PlanWarning("a strength Add-on after a Quality Session"))
     if d["session"] == "Recovery" and not d["workouts"]:
-        problems.append(PlanWarning("an Add-on on a Rest day: rest is the whole day"))
+        problems.append(PlanWarning("an Add-on on a full rest day: rest is the whole day"))
     if len({is_mobility(bank[i]) for i in d["addon"]}) > 1:
         problems.append(PlanWarning("an Add-on is all strength or all mobility, not both"))
     return problems
@@ -866,12 +866,17 @@ def build_events(fm, days, bank, profile):
     return events, problems
 
 
+def errors_and_warnings(problems):
+    """What plan_problems or build_events found, as (errors, PlanWarnings)."""
+    return ([p for p in problems if not isinstance(p, PlanWarning)],
+            [p for p in problems if isinstance(p, PlanWarning)])
+
+
 def check_week(fm, days, bank, profile):
     """Every check on a week, as (events, errors, warnings). With errors it can't be saved or
     pushed. The warnings are its plan warnings, then those about the week as a whole."""
     events, problems = build_events(fm, days, bank, profile)
-    errors = [p for p in problems if not isinstance(p, PlanWarning)]
-    warnings = [p for p in problems if isinstance(p, PlanWarning)]
+    errors, warnings = errors_and_warnings(problems)
     return events, errors, warnings + week_warnings(days, bank, fm["level"], profile)
 
 
@@ -945,8 +950,7 @@ def fitness(oldest, newest):
 # ── commands ─────────────────────────────────────────────────────────────
 def refusal(problems):
     """Why push-week refused: the errors, then the warnings --allow-warnings would let through."""
-    warnings = [p for p in problems if isinstance(p, PlanWarning)]
-    errors = [p for p in problems if not isinstance(p, PlanWarning)]
+    errors, warnings = errors_and_warnings(problems)
     groups = (("Plan problems:", errors),
               ("Plan warnings (fix them, or add --allow-warnings once the athlete has said yes to them):",
                warnings))

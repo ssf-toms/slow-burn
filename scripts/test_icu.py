@@ -1040,7 +1040,7 @@ class AddOns(unittest.TestCase):
         for addon in (self.STRENGTH, self.MOBILE):
             with self.subTest(addon=addon):
                 self.assertEqual(self.build("Recovery", "", addon)[1],
-                                 ["Wed: an Add-on on a Rest day: rest is the whole day"])
+                                 ["Wed: an Add-on on a full rest day: rest is the whole day"])
 
     def test_the_two_kinds_are_never_mixed(self):
         self.assertEqual(self.build("Endurance", "end-ride-60", "push-up, cat-cow")[1],
@@ -1388,7 +1388,7 @@ class ErrorsAndWarnings(unittest.TestCase):
                 ("normal", {"Tue": ("Quality", "th-2, rec-walk")}, "nothing can be paired"),
                 ("normal", {"Mon": ("Strength", two)}, "needs 3–8 Exercises, has 2"),
                 ("normal", {"Mon": ("Strength", "push-up, dead-bug, push-up")}, "push-up is in the row twice"),
-                ("normal", {"Mon": ("Recovery", "", two)}, "Mon: an Add-on on a Rest day"),
+                ("normal", {"Mon": ("Recovery", "", two)}, "Mon: an Add-on on a full rest day"),
                 ("normal", {"Tue": ("Quality", "th-2", two)}, "Tue: a strength Add-on after a Quality Session"),
                 ("normal", {"Tue": ("Quality", "th-2 +15")}, "for Push weeks only"),
                 ("push", {"Tue": ("Quality", "th-2 +25")}, "an Extension is 10–15 min"),

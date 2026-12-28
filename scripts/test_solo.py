@@ -621,7 +621,7 @@ class ChooseSomethingElse(Planning):
     def test_a_left_out_add_on_is_explained_once(self):
         body, _ = self.draft()  # Wednesday has an Add-on
         got = self.kinds(body, "Wed")
-        self.assertEqual(got["rest"]["options"][0]["note"], "Leaves out the Add-on: a Rest day has none.")
+        self.assertEqual(got["rest"]["options"][0]["note"], "Leaves out the Add-on: a rest day has none.")
         easy = next(o for o in got["easy"]["options"] if o["group"] == "Ride")
         self.assertEqual(easy["note"], "")
         self.assertTrue(easy["row"]["addon"])
@@ -734,11 +734,12 @@ class EditExercises(Planning):
     def test_a_rest_day_with_an_add_on_shows_it_and_lets_it_go(self):
         rest = dict(self.of("Recovery")["row"], workouts=[], addon=["cat-cow", "open-book"])
         after, warned = self.put(rest)
-        self.assertIn("A Rest day has nothing after it.", warned)
+        self.assertIn("A rest day has nothing after it.", warned)
         self.assertEqual((after["look"], after["title"]), ("rest", "Rest"))
         self.assertEqual([m["id"] for p in after["parts"] for m in p["exercises"]], rest["addon"])
         self.assertRegex(after["summary"], r"^About \d+ min of mobility$")
-        self.assertFalse(after["edits"]["canAdd"])
+        self.assertEqual([after["edits"][k] for k in ("canAdd", "canAddExercises")], [False, False])
+        self.post("/api/exercises", {**self.body, "day": after["day"], "block": "addon-mobility"}, status=422)
         after, _ = self.put(after["edits"]["withoutAddon"])
         self.assertEqual((after["parts"], after["summary"], after["edits"]["canAdd"]), ([], "A full day off", False))
 

@@ -119,7 +119,7 @@ class Adjustment:
 
     # ── what to say about it ──
     def ill(self):
-        """The rest days that were for being ill: said now, or when an earlier change was saved."""
+        """The full rest days that were for being ill: said now, or when an earlier change was saved."""
         text = self.record["path"].read_text(encoding="utf-8")
         at = planner.find_section(text, "Adjustments")
         logged = set(ILL_LINE.findall(text[at[1]:at[2]])) if at else set()

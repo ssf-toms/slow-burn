@@ -179,7 +179,7 @@ class Changing(Adjusting):
         strength, mobility = ["push-up", "dead-bug"], ["cat-cow", "couch-stretch"]
         self.assertIn("Thursday: Strength exercises after a hard Session make a hard day harder.", said("Thu", addon=strength))
         self.assertNotIn("Thursday", said("Thu", addon=mobility))
-        self.assertIn("Friday: A Rest day has nothing after it.", said("Fri", addon=mobility))
+        self.assertIn("Friday: A rest day has nothing after it.", said("Fri", addon=mobility))
         self.assertIn("Wednesday: An Add-on is either strength or mobility, not both.", said("Wed", addon=["push-up", "cat-cow"]))
         self.assertIn("That makes 6 training days. A Normal week has 5 for you.",
                       said("Fri", workouts=["rec-walk"], addon=strength))

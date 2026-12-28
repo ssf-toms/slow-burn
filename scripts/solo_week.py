@@ -143,7 +143,7 @@ WORDING = [(re.compile(pattern, re.S), say) for pattern, say in (
         "Strength exercises after a hard Session make a hard day harder."),
     (r"an? (.+) needs (\d+)–(\d+) Exercises, has (\d+)", lambda name, what, lo, hi, n:
         f"{BLOCK_NAMES.get(what, what)} usually has {lo} to {hi} exercises. This one has {n}."),
-    (r"an Add-on on a Rest day.*", lambda name: "A Rest day has nothing after it."),
+    (r"an Add-on on a full rest day.*", lambda name: "A rest day has nothing after it."),
     (r"an Add-on is all strength or all mobility.*", lambda name: "An Add-on is either strength or mobility, not both."),
     (r"no (\S+) (?:Workout|Exercise) fits.*?: they need (.+)", lambda name, sport, needs:
         f"Every {sport} Slow Burn has needs something you don't have: " + listed(
@@ -532,13 +532,14 @@ def kind_view(o, old, bank, profile, level):
 def edits(d, bank, profile):
     """What the page's buttons do to a day besides swapping and moving it: `without`, the row
     without each of its Exercises (None when it has to stay), `withoutAddon`, or None when there's
-    none, and `canAdd`, whether it can have an Add-on."""
+    none, `canAdd`, whether it can have an Add-on, and `canAddExercises`, whether the Exercises it
+    has can be joined by another."""
     exercises = [i for i in icu.row_ids(d) if i in bank and icu.is_exercise(bank[i])]
 
     def out(row):
         return row_out(row) if row else None
     return dict(without={i: out(planner.without(d, bank, i)) for i in exercises}, withoutAddon=out(planner.without(d, bank)),
-                canAdd=bool(d["workouts"] and not d["addon"] and set(planner.ADD_ONS) & set(profile.get("tiers") or {})))
+                canAdd=bool(planner.addon_kinds(d, profile)), canAddExercises=planner.takes_exercises(d))
 
 
 def addon_options(options, bank, level, new_warnings):

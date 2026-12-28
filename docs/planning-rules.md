@@ -26,7 +26,7 @@ Apply these rules in order:
 The same rules hold for every template:
 - **One Session a day.** Only an Add-on can follow it: all strength or all mobility, never mixed.
   - **What the draft, Claude and the templates plan by themselves:** strength Add-ons only, after an Endurance Session or a Test Session's easy spin. It needs `strength` tiered.
-  - **What the athlete may choose:** either kind, after any Session. Strength needs `strength` tiered, and mobility needs `mobility` tiered. A strength Add-on after a Quality Session is a warning, and a mobility one never is. A Rest day (a Recovery row with no Workout) takes no Add-on: that's a warning too.
+  - **What the athlete may choose:** either kind, after any Session. Strength needs `strength` tiered, and mobility needs `mobility` tiered. A strength Add-on after a Quality Session is a warning, and a mobility one never is. A full rest day (a Recovery row with no Workout) takes no Add-on: that's a warning too.
 - **Pairings:** a Session combines Workouts (such as mobility then strength) only if the pair is in `pairings`. Nothing is ever paired with a Quality Session.
 - **Alternatives:** if `alternatives: on`, every Endurance Session names an Alternative in another tiered sport, so you can swap on the day.
 - **Equipment:** a Workout or Exercise can be planned only if every tag it needs is at the day's Place: its `@<place>`, or the default Place, the first in `places` (the one exception, `smart-trainer` on a structured ride, is in `docs/athlete-profile.md`). A ride is pushed as indoor only if the day's Place has a smart trainer. A slot the Bank can't fill is listed as a gap in the profile's Notes, and closed only by a checked Personal Workout or Exercise (`/add-workout`).

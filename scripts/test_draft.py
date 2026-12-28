@@ -737,7 +737,7 @@ class FreeChoice(Drafting):
         self.assertIn("a strength Add-on after a Quality Session", options["hard"][0]["warnings"])
         rest = options["rest"][0]
         self.assertEqual(rest["row"]["addon"], [])
-        self.assertIn("a Rest day has none", rest["note"])
+        self.assertIn("a rest day has none", rest["note"])
 
     def test_a_hard_ride_with_an_extension_is_among_the_options_and_another_step_says_it_goes(self):
         plan = self.draft(rider(), "push")
