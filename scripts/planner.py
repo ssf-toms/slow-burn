@@ -1373,8 +1373,7 @@ class Week:
         # Nothing composed should repeat what the day already has, its Add-on included.
         for label, row in self.recovery_options(dict(d, workouts=icu.row_ids(d))):
             what = row["activities"][0]
-            if what != "walk" or what in self.tiered():
-                out[what if what in CHOICES else "other"].append((label, row, None, False))
+            out[what if what in CHOICES else "other"].append((label, row, None, False))
         out["other"] += ((*o, None, False) for o in self.other_options(d, "Other", "training"))
         return out
 

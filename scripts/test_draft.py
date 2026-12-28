@@ -708,8 +708,16 @@ class FreeChoice(Drafting):
         plan = self.draft(profile)
         self.assertTrue(self.day(plan, "Sat")["gap"])
         options = self.choices(plan, "Sat", profile)
-        self.assertEqual(list(options), ["hard", "easy", "strength", "rest"])
+        self.assertEqual(list(options), ["hard", "easy", "strength", "walk", "rest"])
         self.assertTrue(all(o["row"]["gap"] is None for found in options.values() for o in found))
+
+    def test_a_walk_is_offered_to_everyone_and_nothing_else_without_a_tier_is(self):
+        profile = self.example("profile-gym.md")
+        plan = self.draft(profile)
+        profile["tiers"] = {"strength": "primary"}
+        options = self.choices(plan, "Mon", profile)
+        self.assertEqual(list(options), ["strength", "walk", "rest"])
+        self.assertEqual([o["row"]["workouts"] for o in options["walk"]], [["rec-walk"]])
 
     def test_an_other_activity_is_recovery_or_training_as_the_profile_counts_it(self):
         profile = self.example("profile-home.md")
@@ -743,7 +751,7 @@ class FreeChoice(Drafting):
         for name in ("profile.md", "profile-home.md", "profile-gym.md", "profile-riding.md", "profile-walks.md"):
             profile = self.example(name)
             profile["avoid"] = ["bear-crawl", "cat-cow"]
-            tiers, places = set(profile["tiers"]) | {"other"}, icu.places(profile)
+            tiers, places = set(profile["tiers"]) | {"walk", "other"}, icu.places(profile)
             for level in icu.ROUNDS:
                 plan = self.draft(profile, level)
                 before = repr(plan)

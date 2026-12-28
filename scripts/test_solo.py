@@ -579,7 +579,7 @@ class ChooseSomethingElse(Planning):
     def test_every_kind_the_profile_allows_is_offered_with_your_step_marked(self):
         body, _ = self.draft()
         got = self.kinds(body, "Mon")
-        self.assertEqual([k["name"] for k in got.values()], ["Hard", "Easy", "Strength", "Rest"])  # the others aren't tiered
+        self.assertEqual([k["name"] for k in got.values()], ["Hard", "Easy", "Strength", "Walk", "Rest"])  # Mobility isn't tiered
         hard = got["hard"]
         groups = list(dict.fromkeys(o["group"] for o in hard["options"]))
         self.assertEqual({"Threshold ride", "Threshold run", "VO2max ride", "VO2max run"} - set(groups), set())
